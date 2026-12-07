@@ -40,6 +40,10 @@ Route::middleware(['auth:sanctum', 'active.account'])
         Route::get('/my/rental-requests', [RentalRequestController::class, 'myRequests']);
         Route::get('/incoming/rental-requests', [RentalRequestController::class, 'incomingRequests']);
         Route::get('/rental-requests/{rentalRequest}', [RentalRequestController::class, 'show']);
+        Route::get(
+            '/rental-requests/{rentalRequest}/conversation/messages',
+            [RentalRequestController::class, 'conversationMessages']
+        );
         Route::patch('/rental-requests/{rentalRequest}/cancel', [RentalRequestController::class, 'cancel']);
         Route::get('/my/rental-transactions', [RentalTransactionQueryController::class, 'myTransactions']);
         Route::get('/incoming/rental-transactions', [RentalTransactionQueryController::class, 'incomingTransactions']);

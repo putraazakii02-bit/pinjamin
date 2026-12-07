@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Rental\StoreRentalRequestRequest;
+use App\Http\Resources\MessageResource;
 use App\Http\Resources\RentalRequestResource;
 use App\Models\Item;
 use App\Models\RentalNegotiation;
@@ -96,6 +97,48 @@ class RentalRequestController extends Controller
         return (new RentalRequestResource($rentalRequest))
             ->response()
             ->setStatusCode(200);
+    }
+
+    public function conversationMessages(
+        Request $request,
+        RentalRequest $rentalRequest
+    ): AnonymousResourceCollection {
+        $rentalRequest->load([
+            'item' => fn ($itemQuery) => $itemQuery
+                ->withTrashed()
+                ->with('owner'),
+            'borrower',
+        ]);
+
+        $borrowerId = (string) $rentalRequest->borrower_id;
+        $ownerId = $rentalRequest->item
+            ? (string) $rentalRequest->item->owner_id
+            : null;
+        $userId = (string) $request->user()->getAuthIdentifier();
+
+        abort_unless(
+            $request->user()->role === 'student'
+                && $rentalRequest->borrower?->role === 'student'
+                && $rentalRequest->item?->owner?->role === 'student',
+            403,
+            'Hanya pihak Student yang dapat mengakses Rental Request ini.'
+        );
+
+        abort_unless(
+            $borrowerId === $userId || $ownerId === $userId,
+            403,
+            'Anda bukan peminjam maupun pemilik barang dari Rental Request ini.'
+        );
+
+        $conversation = $rentalRequest->conversation;
+        abort_unless($conversation, 404);
+
+        $messages = $conversation->messages()
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get();
+
+        return MessageResource::collection($messages);
     }
 
     /**
