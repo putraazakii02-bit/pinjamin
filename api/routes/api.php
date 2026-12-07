@@ -110,5 +110,20 @@ Route::post('/auth/login', [AuthController::class, 'login'])->middleware('thrott
 Route::post('/auth/logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
 
 Route::get('/user', function (Request $request) {
-    return $request->user();
+    $user = $request->user();
+    $studentProfile = $user->studentProfile;
+
+    return response()->json(array_merge(
+        $user->makeHidden(['password', 'remember_token'])->toArray(),
+        [
+            'student_profile' => $studentProfile?->only([
+                'user_id',
+                'nim',
+                'university_name',
+                'study_program',
+                'whatsapp_number',
+                'profile_photo_path',
+            ]),
+        ],
+    ));
 })->middleware(['auth:sanctum', 'active.account']);

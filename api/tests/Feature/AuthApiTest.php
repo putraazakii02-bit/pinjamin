@@ -156,6 +156,79 @@ class AuthApiTest extends TestCase
         $this->assertArrayNotHasKey('password', $response->json());
     }
 
+    public function test_user_endpoint_returns_own_student_profile(): void
+    {
+        $otherUser = User::factory()->create([
+            'name' => 'Other Test Student',
+            'email' => 'other-student@example.test',
+            'account_status' => 'active',
+        ]);
+        $otherUser->studentProfile()->create([
+            'nim' => 'NIM-OTHER-001',
+            'university_name' => 'Universitas Contoh Lain',
+            'study_program' => 'Sistem Informasi',
+            'whatsapp_number' => '081111111111',
+        ]);
+
+        $user = User::factory()->create([
+            'name' => 'Token Owner Student',
+            'email' => 'token-owner@example.test',
+            'account_status' => 'active',
+        ]);
+        $user->studentProfile()->create([
+            'nim' => 'NIM-OWNER-002',
+            'university_name' => 'Universitas Contoh Pemilik',
+            'study_program' => 'Teknik Informatika',
+            'whatsapp_number' => '082222222222',
+            'profile_photo_path' => null,
+        ]);
+        $token = $user->createToken('auth-api-test')->plainTextToken;
+
+        $response = $this->withToken($token)->getJson('/api/user');
+
+        $response->assertOk()
+            ->assertJsonPath('id', $user->id)
+            ->assertJsonPath('name', $user->name)
+            ->assertJsonPath('email', $user->email);
+        $this->assertArrayNotHasKey('password', $response->json());
+        $this->assertArrayHasKey('student_profile', $response->json());
+
+        $expectedProfile = [
+            'user_id' => $user->id,
+            'nim' => 'NIM-OWNER-002',
+            'university_name' => 'Universitas Contoh Pemilik',
+            'study_program' => 'Teknik Informatika',
+            'whatsapp_number' => '082222222222',
+            'profile_photo_path' => null,
+        ];
+        $actualProfile = $response->json('student_profile');
+        $this->assertIsArray($actualProfile);
+        $expectedKeys = array_keys($expectedProfile);
+        $actualKeys = array_keys($actualProfile);
+        sort($expectedKeys);
+        sort($actualKeys);
+
+        $this->assertSame($expectedKeys, $actualKeys);
+        foreach ($expectedProfile as $key => $value) {
+            $this->assertSame($value, $actualProfile[$key]);
+        }
+    }
+
+    public function test_user_endpoint_returns_null_student_profile_when_absent(): void
+    {
+        $user = User::factory()->create([
+            'account_status' => 'active',
+        ]);
+        $token = $user->createToken('auth-api-test')->plainTextToken;
+
+        $response = $this->withToken($token)->getJson('/api/user');
+
+        $response->assertOk()
+            ->assertJsonPath('id', $user->id);
+        $this->assertArrayHasKey('student_profile', $response->json());
+        $this->assertNull($response->json('student_profile'));
+    }
+
     public function test_user_details_require_authentication(): void
     {
         $this->getJson('/api/user')->assertUnauthorized();
