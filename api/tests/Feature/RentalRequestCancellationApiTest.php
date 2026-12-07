@@ -3,13 +3,16 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\Conversation;
 use App\Models\Item;
+use App\Models\Message;
 use App\Models\RentalNegotiation;
 use App\Models\RentalRequest;
 use App\Models\RentalTransaction;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -51,6 +54,7 @@ class RentalRequestCancellationApiTest extends TestCase
     public function test_borrower_can_cancel_pending_request(): void
     {
         [$owner, $borrower, $item, $request, $negotiation] = $this->createRequestWithOffer();
+        $conversationSnapshot = $this->createConversationSnapshot($request, $borrower);
 
         $this->actingAsToken($borrower)
             ->patchJson($this->cancelEndpoint($request))
@@ -61,6 +65,7 @@ class RentalRequestCancellationApiTest extends TestCase
             'id' => $request->id,
             'status' => 'cancelled',
         ], 'mysql');
+        $this->assertConversationClosedAndHistoryPreserved($conversationSnapshot);
     }
 
     public function test_borrower_can_cancel_negotiating_request(): void
@@ -68,11 +73,18 @@ class RentalRequestCancellationApiTest extends TestCase
         [$owner, $borrower, $item, $request, $negotiation] = $this->createRequestWithOffer();
         $request->status = 'negotiating';
         $request->save();
+        $conversationSnapshot = $this->createConversationSnapshot($request, $borrower);
 
         $this->actingAsToken($borrower)
             ->patchJson($this->cancelEndpoint($request))
             ->assertOk()
             ->assertJsonPath('data.status', 'cancelled');
+
+        $this->assertDatabaseHas('rental_requests', [
+            'id' => $request->id,
+            'status' => 'cancelled',
+        ], 'mysql');
+        $this->assertConversationClosedAndHistoryPreserved($conversationSnapshot);
     }
 
     public function test_admin_borrower_cannot_cancel_request_or_change_its_data(): void
@@ -133,10 +145,42 @@ class RentalRequestCancellationApiTest extends TestCase
     public function test_owner_cannot_cancel_request(): void
     {
         [$owner, $borrower, $item, $request, $negotiation] = $this->createRequestWithOffer();
+        $conversation = $request->conversation()->create([]);
 
         $this->actingAsToken($owner)
             ->patchJson($this->cancelEndpoint($request))
             ->assertForbidden();
+
+        $this->assertDatabaseHas('rental_requests', [
+            'id' => $request->id,
+            'status' => 'pending',
+        ], 'mysql');
+        $this->assertDatabaseHas('conversations', [
+            'id' => $conversation->id,
+            'status' => 'active',
+        ], 'mysql');
+    }
+
+    public function test_borrower_can_cancel_request_without_a_conversation(): void
+    {
+        [$owner, $borrower, $item, $request, $negotiation] = $this->createRequestWithOffer();
+
+        $this->assertDatabaseMissing('conversations', [
+            'request_id' => $request->id,
+        ], 'mysql');
+
+        $this->actingAsToken($borrower)
+            ->patchJson($this->cancelEndpoint($request))
+            ->assertOk()
+            ->assertJsonPath('data.status', 'cancelled');
+
+        $this->assertDatabaseHas('rental_requests', [
+            'id' => $request->id,
+            'status' => 'cancelled',
+        ], 'mysql');
+        $this->assertDatabaseMissing('conversations', [
+            'request_id' => $request->id,
+        ], 'mysql');
     }
 
     public function test_outside_user_cannot_cancel_request(): void
@@ -322,6 +366,78 @@ class RentalRequestCancellationApiTest extends TestCase
         $this->actingAsToken($borrower)
             ->patchJson($this->cancelEndpoint($request))
             ->assertConflict();
+    }
+
+    /**
+     * @return array{
+     *     conversation_id: int,
+     *     message_ids: list<int>,
+     *     message_contents: list<string>,
+     *     last_message_at: string|null
+     * }
+     */
+    private function createConversationSnapshot(RentalRequest $request, User $sender): array
+    {
+        $conversation = $request->conversation()->create([]);
+        $message = $conversation->messages()->create([
+            'sender_id' => $sender->id,
+            'content' => 'Pesan lama sebelum pembatalan.',
+        ]);
+        $conversation->last_message_at = $message->created_at;
+        $conversation->save();
+
+        $this->assertDatabaseHas('conversations', [
+            'id' => $conversation->id,
+            'status' => 'active',
+        ], 'mysql');
+        $this->assertSame(
+            (string) $message->created_at,
+            (string) $conversation->fresh()->last_message_at
+        );
+
+        $messages = Message::on('mysql')
+            ->where('conversation_id', $conversation->id)
+            ->orderBy('id')
+            ->get();
+
+        return [
+            'conversation_id' => $conversation->id,
+            'message_ids' => $messages->pluck('id')->all(),
+            'message_contents' => $messages->pluck('content')->all(),
+            'last_message_at' => DB::connection('mysql')
+                ->table('conversations')
+                ->where('id', $conversation->id)
+                ->value('last_message_at'),
+        ];
+    }
+
+    /**
+     * @param array{
+     *     conversation_id: int,
+     *     message_ids: list<int>,
+     *     message_contents: list<string>,
+     *     last_message_at: string|null
+     * } $snapshot
+     */
+    private function assertConversationClosedAndHistoryPreserved(array $snapshot): void
+    {
+        $conversation = Conversation::on('mysql')->findOrFail($snapshot['conversation_id']);
+        $messages = Message::on('mysql')
+            ->where('conversation_id', $conversation->id)
+            ->orderBy('id')
+            ->get();
+
+        $this->assertSame('closed', $conversation->status);
+        $this->assertSame($snapshot['message_ids'], $messages->pluck('id')->all());
+        $this->assertSame($snapshot['message_contents'], $messages->pluck('content')->all());
+        $this->assertCount(count($snapshot['message_ids']), $messages);
+        $this->assertSame(
+            $snapshot['last_message_at'],
+            DB::connection('mysql')
+                ->table('conversations')
+                ->where('id', $conversation->id)
+                ->value('last_message_at')
+        );
     }
 
     private function createRequestWithOffer(

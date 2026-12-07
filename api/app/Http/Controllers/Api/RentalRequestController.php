@@ -331,6 +331,9 @@ class RentalRequestController extends Controller
             $lockedRequest->status = 'cancelled';
             $lockedRequest->cancelled_at = $cancelledAt;
             $lockedRequest->save();
+            $lockedRequest->conversation()
+                ->where('status', 'active')
+                ->update(['status' => 'closed']);
 
             return $lockedRequest->load([
                 'negotiations' => fn ($query) => $query->orderBy('created_at')->orderBy('id'),
