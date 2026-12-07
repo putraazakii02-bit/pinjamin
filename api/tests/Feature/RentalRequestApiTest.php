@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\Conversation;
 use App\Models\Item;
 use App\Models\RentalNegotiation;
 use App\Models\RentalRequest;
@@ -93,6 +94,32 @@ class RentalRequestApiTest extends TestCase
             'id' => $response->json('data.id'),
             'status' => 'pending',
         ], 'mysql');
+    }
+
+    public function test_new_rental_request_creates_one_active_conversation_without_messages(): void
+    {
+        $borrower = $this->createUser();
+        $owner = $this->createUser();
+        $item = $this->createItem($owner);
+        $requestMessage = 'Saya ingin meminjam barang ini untuk kegiatan kampus.';
+
+        $response = $this->postAs($borrower, $item, [
+            'request_message' => $requestMessage,
+        ])->assertCreated();
+        $requestId = $response->json('data.id');
+
+        $this->assertDatabaseHas('rental_requests', [
+            'id' => $requestId,
+            'request_message' => $requestMessage,
+        ], 'mysql');
+
+        $conversationQuery = Conversation::on('mysql')->where('request_id', $requestId);
+        $this->assertSame(1, $conversationQuery->count());
+
+        $conversation = $conversationQuery->firstOrFail();
+        $this->assertSame('active', $conversation->status);
+        $this->assertNull($conversation->last_message_at);
+        $this->assertSame(0, $conversation->messages()->count());
     }
 
     public function test_first_negotiation_has_pending_status(): void

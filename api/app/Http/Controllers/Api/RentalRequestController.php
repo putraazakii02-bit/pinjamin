@@ -173,6 +173,8 @@ class RentalRequestController extends Controller
             $firstNegotiation->responded_at = null;
             $firstNegotiation->save();
 
+            $rentalRequest->conversation()->create([]);
+
             return $rentalRequest->load('negotiations');
         });
 
