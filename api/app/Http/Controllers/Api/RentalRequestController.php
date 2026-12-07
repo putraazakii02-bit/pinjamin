@@ -103,6 +103,53 @@ class RentalRequestController extends Controller
         Request $request,
         RentalRequest $rentalRequest
     ): AnonymousResourceCollection {
+        $this->authorizeConversationParticipants($request, $rentalRequest);
+
+        $conversation = $rentalRequest->conversation;
+        abort_unless($conversation, 404);
+
+        $messages = $conversation->messages()
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get();
+
+        return MessageResource::collection($messages);
+    }
+
+    public function sendConversationMessage(Request $request, RentalRequest $rentalRequest): JsonResponse
+    {
+        $this->authorizeConversationParticipants($request, $rentalRequest);
+        $validated = $request->validate([
+            'content' => ['required', 'string'],
+        ]);
+
+        $message = DB::transaction(function () use ($request, $rentalRequest, $validated) {
+            $conversation = $rentalRequest->conversation()
+                ->lockForUpdate()
+                ->first();
+            abort_unless($conversation, 404);
+            abort_unless($conversation->status === 'active', 409, 'Percakapan sudah ditutup.');
+
+            $message = $conversation->messages()->create([
+                'sender_id' => $request->user()->getAuthIdentifier(),
+                'content' => $validated['content'],
+            ]);
+
+            $conversation->last_message_at = $message->created_at;
+            $conversation->save();
+
+            return $message;
+        });
+
+        return (new MessageResource($message))
+            ->response()
+            ->setStatusCode(201);
+    }
+
+    private function authorizeConversationParticipants(
+        Request $request,
+        RentalRequest $rentalRequest
+    ): void {
         $rentalRequest->load([
             'item' => fn ($itemQuery) => $itemQuery
                 ->withTrashed()
@@ -129,16 +176,6 @@ class RentalRequestController extends Controller
             403,
             'Anda bukan peminjam maupun pemilik barang dari Rental Request ini.'
         );
-
-        $conversation = $rentalRequest->conversation;
-        abort_unless($conversation, 404);
-
-        $messages = $conversation->messages()
-            ->orderBy('created_at')
-            ->orderBy('id')
-            ->get();
-
-        return MessageResource::collection($messages);
     }
 
     /**
