@@ -190,6 +190,14 @@ class RentalTransactionReturnController extends Controller
             }
             $lockedTransaction->save();
 
+            if ($lockedTransaction->status === 'completed') {
+                $lockedTransaction->rentalRequest()
+                    ->firstOrFail()
+                    ->conversation()
+                    ->where('status', 'active')
+                    ->update(['status' => 'closed']);
+            }
+
             return $lockedTransaction;
         });
 

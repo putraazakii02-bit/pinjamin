@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\Conversation;
 use App\Models\Item;
+use App\Models\Message;
 use App\Models\Payment;
 use App\Models\RentalExtension;
 use App\Models\RentalNegotiation;
@@ -12,6 +14,7 @@ use App\Models\RentalTransaction;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -70,6 +73,7 @@ class RentalTransactionReturnApiTest extends TestCase
             'active',
             CarbonImmutable::parse('2035-05-11 09:00:00', 'UTC')
         );
+        $conversation = $this->createConversation($transaction);
 
         $response = $this->actingAsToken($borrower)
             ->patchJson($this->borrowerEndpoint($transaction))
@@ -78,6 +82,15 @@ class RentalTransactionReturnApiTest extends TestCase
 
         $transaction->refresh();
         $this->assertSame('return_pending_confirmation', $transaction->status);
+        $this->assertDatabaseHas('rental_transactions', [
+            'id' => $transaction->id,
+            'status' => 'return_pending_confirmation',
+        ], 'mysql');
+        $this->assertDatabaseHas('conversations', [
+            'id' => $conversation->id,
+            'request_id' => $transaction->request_id,
+            'status' => 'active',
+        ], 'mysql');
         $this->assertSame(
             $returnedAt->toDateTimeString(),
             $transaction->borrower_returned_at->toDateTimeString()
@@ -330,10 +343,15 @@ class RentalTransactionReturnApiTest extends TestCase
     {
         $borrowerReturnedAt = $this->freezeAt('2035-05-10 09:00:00');
         [$owner, $borrower, $transaction] = $this->createTransaction();
+        $conversation = $this->createConversation($transaction, $borrower);
 
         $this->actingAsToken($borrower)
             ->patchJson($this->borrowerEndpoint($transaction))
             ->assertOk();
+
+        $conversationAfterBorrowerReturn = Conversation::on('mysql')->findOrFail($conversation->id);
+        $this->assertSame('active', $conversationAfterBorrowerReturn->status);
+        $conversationSnapshot = $this->conversationSnapshot($conversationAfterBorrowerReturn);
 
         $ownerReceivedAt = $this->freezeAt('2035-05-10 09:05:00');
         $response = $this->actingAsToken($owner)
@@ -342,6 +360,13 @@ class RentalTransactionReturnApiTest extends TestCase
             ->assertJsonPath('data.status', 'completed');
 
         $transaction->refresh();
+        $conversationAfterConfirmation = Conversation::on('mysql')->findOrFail($conversation->id);
+        $this->assertDatabaseHas('rental_transactions', [
+            'id' => $transaction->id,
+            'status' => 'completed',
+        ], 'mysql');
+        $this->assertSame('closed', $conversationAfterConfirmation->status);
+        $this->assertConversationHistoryUnchanged($conversationSnapshot, $conversationAfterConfirmation);
         $this->assertSame(
             $borrowerReturnedAt->toDateTimeString(),
             $transaction->borrower_returned_at->toDateTimeString()
@@ -359,6 +384,37 @@ class RentalTransactionReturnApiTest extends TestCase
         $this->assertSame(
             $ownerReceivedAt->toDateTimeString(),
             CarbonImmutable::parse($response->json('data.owner_return_received_at'))->toDateTimeString()
+        );
+    }
+
+    public function test_owner_can_confirm_return_for_legacy_transaction_without_conversation(): void
+    {
+        $borrowerReturnedAt = CarbonImmutable::parse('2035-05-10 09:00:00', 'UTC');
+        [$owner, $borrower, $transaction] = $this->createTransaction(
+            'return_pending_confirmation',
+            null,
+            null,
+            'student',
+            'student',
+            $borrowerReturnedAt
+        );
+        $rentalRequest = $transaction->rentalRequest()->firstOrFail();
+
+        $this->assertSame(
+            0,
+            Conversation::on('mysql')->where('request_id', $rentalRequest->id)->count()
+        );
+
+        $this->actingAsToken($owner)
+            ->patchJson($this->ownerEndpoint($transaction))
+            ->assertOk()
+            ->assertJsonPath('data.status', 'completed');
+
+        $transaction->refresh();
+        $this->assertSame('completed', $transaction->status);
+        $this->assertSame(
+            0,
+            Conversation::on('mysql')->where('request_id', $rentalRequest->id)->count()
         );
     }
 
@@ -423,13 +479,23 @@ class RentalTransactionReturnApiTest extends TestCase
             'student',
             $borrowerReturnedAt
         );
+        $conversation = $this->createConversation($transaction);
 
         $this->actingAsToken($borrower)
             ->patchJson($this->ownerEndpoint($transaction))
             ->assertForbidden();
+        $this->assertDatabaseHas('conversations', [
+            'id' => $conversation->id,
+            'status' => 'active',
+        ], 'mysql');
+
         $this->actingAsToken($this->createUser())
             ->patchJson($this->ownerEndpoint($transaction))
             ->assertForbidden();
+        $this->assertDatabaseHas('conversations', [
+            'id' => $conversation->id,
+            'status' => 'active',
+        ], 'mysql');
 
         $this->assertDatabaseHas('rental_transactions', [
             'id' => $transaction->id,
@@ -903,6 +969,78 @@ class RentalTransactionReturnApiTest extends TestCase
 
             Storage::disk('local')->assertExists($proofPath);
         }
+    }
+
+    private function createConversation(RentalTransaction $transaction, ?User $sender = null): Conversation
+    {
+        $rentalRequest = $transaction->rentalRequest()->firstOrFail();
+        $conversation = $rentalRequest->conversation()->create([]);
+
+        if ($sender !== null) {
+            $message = $conversation->messages()->create([
+                'sender_id' => $sender->id,
+                'content' => 'Pesan sebelum pengembalian barang.',
+            ]);
+            $conversation->last_message_at = $message->created_at;
+            $conversation->save();
+        }
+
+        return $conversation;
+    }
+
+    /**
+     * @return array{
+     *     message_ids: list<int>,
+     *     message_contents: list<string>,
+     *     message_count: int,
+     *     last_message_at: string|null
+     * }
+     */
+    private function conversationSnapshot(Conversation $conversation): array
+    {
+        $messages = Message::on('mysql')
+            ->where('conversation_id', $conversation->id)
+            ->orderBy('id')
+            ->get();
+
+        return [
+            'message_ids' => $messages->pluck('id')->all(),
+            'message_contents' => $messages->pluck('content')->all(),
+            'message_count' => $messages->count(),
+            'last_message_at' => DB::connection('mysql')
+                ->table('conversations')
+                ->where('id', $conversation->id)
+                ->value('last_message_at'),
+        ];
+    }
+
+    /**
+     * @param array{
+     *     message_ids: list<int>,
+     *     message_contents: list<string>,
+     *     message_count: int,
+     *     last_message_at: string|null
+     * } $snapshot
+     */
+    private function assertConversationHistoryUnchanged(
+        array $snapshot,
+        Conversation $conversation
+    ): void {
+        $messages = Message::on('mysql')
+            ->where('conversation_id', $conversation->id)
+            ->orderBy('id')
+            ->get();
+
+        $this->assertSame($snapshot['message_ids'], $messages->pluck('id')->all());
+        $this->assertSame($snapshot['message_contents'], $messages->pluck('content')->all());
+        $this->assertSame($snapshot['message_count'], $messages->count());
+        $this->assertSame(
+            $snapshot['last_message_at'],
+            DB::connection('mysql')
+                ->table('conversations')
+                ->where('id', $conversation->id)
+                ->value('last_message_at')
+        );
     }
 
     private function createTransaction(
