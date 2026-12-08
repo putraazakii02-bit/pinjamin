@@ -4,6 +4,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CategoryController;
+use App\Http\Controllers\Api\InAppNotificationController;
 use App\Http\Controllers\Api\ItemController;
 use App\Http\Controllers\Api\ItemImageController;
 use App\Http\Controllers\Api\PaymentController;
@@ -30,6 +31,7 @@ Route::prefix('admin')
 
 Route::middleware(['auth:sanctum', 'active.account'])
     ->group(function (): void {
+        Route::get('/notifications', [InAppNotificationController::class, 'index']);
         Route::get('/items', [ItemController::class, 'index']);
         Route::get('/my/items', [ItemController::class, 'myItems']);
         Route::post('/items', [ItemController::class, 'store']);

@@ -1,0 +1,22 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Resources\InAppNotificationResource;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+
+class InAppNotificationController extends Controller
+{
+    public function index(Request $request): AnonymousResourceCollection
+    {
+        return InAppNotificationResource::collection(
+            $request->user()
+                ->inAppNotifications()
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->get()
+        );
+    }
+}
