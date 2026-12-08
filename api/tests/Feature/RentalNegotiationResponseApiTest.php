@@ -3,13 +3,16 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\Conversation;
 use App\Models\Item;
+use App\Models\Message;
 use App\Models\RentalNegotiation;
 use App\Models\RentalRequest;
 use App\Models\RentalTransaction;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -165,6 +168,7 @@ class RentalNegotiationResponseApiTest extends TestCase
     public function test_owner_can_reject_request(): void
     {
         [$owner, $borrower, $item, $request, $negotiation] = $this->createPendingOffer();
+        $conversationSnapshot = $this->createConversationWithMessage($request, $borrower);
 
         $this->actingAsToken($owner)
             ->patchJson($this->rejectEndpoint($request, $negotiation))
@@ -180,6 +184,7 @@ class RentalNegotiationResponseApiTest extends TestCase
             'id' => $request->id,
             'status' => 'rejected',
         ], 'mysql');
+        $this->assertConversationSnapshot($conversationSnapshot, 'closed');
     }
 
     public function test_admin_owner_cannot_counter_accept_or_reject_negotiation(): void
@@ -312,10 +317,49 @@ class RentalNegotiationResponseApiTest extends TestCase
     public function test_owner_cannot_reject_as_borrower(): void
     {
         [$owner, $borrower, $item, $request, $negotiation] = $this->createPendingOffer();
+        $conversationSnapshot = $this->createConversationWithMessage($request, $borrower);
 
         $this->actingAsToken($borrower)
             ->patchJson($this->rejectEndpoint($request, $negotiation))
             ->assertForbidden();
+
+        $this->assertDatabaseHas('rental_requests', [
+            'id' => $request->id,
+            'status' => 'pending',
+        ], 'mysql');
+        $this->assertDatabaseHas('rental_negotiations', [
+            'id' => $negotiation->id,
+            'status' => 'pending',
+        ], 'mysql');
+        $this->assertConversationSnapshot($conversationSnapshot, 'active');
+    }
+
+    public function test_owner_can_reject_request_without_a_conversation(): void
+    {
+        [$owner, $borrower, $item, $request, $negotiation] = $this->createPendingOffer();
+
+        $this->assertSame(
+            0,
+            Conversation::on('mysql')->where('request_id', $request->id)->count()
+        );
+
+        $this->actingAsToken($owner)
+            ->patchJson($this->rejectEndpoint($request, $negotiation))
+            ->assertOk()
+            ->assertJsonPath('data.status', 'rejected');
+
+        $this->assertDatabaseHas('rental_requests', [
+            'id' => $request->id,
+            'status' => 'rejected',
+        ], 'mysql');
+        $this->assertDatabaseHas('rental_negotiations', [
+            'id' => $negotiation->id,
+            'status' => 'rejected',
+        ], 'mysql');
+        $this->assertSame(
+            0,
+            Conversation::on('mysql')->where('request_id', $request->id)->count()
+        );
     }
 
     public function test_only_one_pending_negotiation_is_allowed(): void
@@ -532,6 +576,79 @@ class RentalNegotiationResponseApiTest extends TestCase
         $negotiation = $this->createNegotiation($request, $borrower, 'pending', 25.50, 24);
 
         return [$owner, $borrower, $item, $request, $negotiation];
+    }
+
+    /**
+     * @return array{
+     *     conversation_id: int,
+     *     message_ids: list<int>,
+     *     message_contents: list<string>,
+     *     message_count: int,
+     *     last_message_at: string|null
+     * }
+     */
+    private function createConversationWithMessage(
+        RentalRequest $request,
+        User $sender
+    ): array {
+        $conversation = $request->conversation()->create([]);
+        $message = $conversation->messages()->create([
+            'sender_id' => $sender->id,
+            'content' => 'Pesan sebelum penolakan tawaran.',
+        ]);
+        $conversation->last_message_at = $message->created_at;
+        $conversation->save();
+
+        $this->assertSame(
+            (string) $message->created_at,
+            (string) $conversation->fresh()->last_message_at
+        );
+
+        $messages = Message::on('mysql')
+            ->where('conversation_id', $conversation->id)
+            ->orderBy('id')
+            ->get();
+
+        return [
+            'conversation_id' => $conversation->id,
+            'message_ids' => $messages->pluck('id')->all(),
+            'message_contents' => $messages->pluck('content')->all(),
+            'message_count' => $messages->count(),
+            'last_message_at' => DB::connection('mysql')
+                ->table('conversations')
+                ->where('id', $conversation->id)
+                ->value('last_message_at'),
+        ];
+    }
+
+    /**
+     * @param array{
+     *     conversation_id: int,
+     *     message_ids: list<int>,
+     *     message_contents: list<string>,
+     *     message_count: int,
+     *     last_message_at: string|null
+     * } $snapshot
+     */
+    private function assertConversationSnapshot(array $snapshot, string $expectedStatus): void
+    {
+        $conversation = Conversation::on('mysql')->findOrFail($snapshot['conversation_id']);
+        $messages = Message::on('mysql')
+            ->where('conversation_id', $conversation->id)
+            ->orderBy('id')
+            ->get();
+
+        $this->assertSame($expectedStatus, $conversation->status);
+        $this->assertSame($snapshot['message_ids'], $messages->pluck('id')->all());
+        $this->assertSame($snapshot['message_contents'], $messages->pluck('content')->all());
+        $this->assertSame($snapshot['message_count'], $messages->count());
+        $this->assertSame(
+            $snapshot['last_message_at'],
+            DB::connection('mysql')
+                ->table('conversations')
+                ->where('id', $conversation->id)
+                ->value('last_message_at')
+        );
     }
 
     private function createUser(

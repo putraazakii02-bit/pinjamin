@@ -249,6 +249,9 @@ class RentalNegotiationController extends Controller
 
             $lockedRequest->status = 'rejected';
             $lockedRequest->save();
+            $lockedRequest->conversation()
+                ->where('status', 'active')
+                ->update(['status' => 'closed']);
 
             return $lockedRequest->load([
                 'negotiations' => fn ($query) => $query->orderBy('created_at')->orderBy('id'),
