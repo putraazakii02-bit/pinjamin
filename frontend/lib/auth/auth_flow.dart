@@ -1,0 +1,142 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../screens/login_screen.dart';
+import '../screens/profile_screen.dart';
+import 'auth_service.dart';
+
+class AuthFlow extends StatefulWidget {
+  const AuthFlow({super.key, required this.authService});
+
+  final AuthService authService;
+
+  @override
+  State<AuthFlow> createState() => _AuthFlowState();
+}
+
+class _AuthFlowState extends State<AuthFlow> {
+  AuthenticatedUser? _user;
+  String? _errorMessage;
+  bool _isRestoring = true;
+  bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreSession();
+  }
+
+  Future<void> _restoreSession() async {
+    try {
+      final user = await widget.authService.restoreSession();
+      if (!mounted) return;
+      setState(() {
+        _user = user;
+        _isRestoring = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = _userFacingError(error);
+        _isRestoring = false;
+      });
+    }
+  }
+
+  Future<void> _login(String email, String password) async {
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final user = await widget.authService.login(
+        email: email,
+        password: password,
+      );
+      if (!mounted) return;
+      setState(() {
+        _user = user;
+        _isSubmitting = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = _userFacingError(error);
+        _isSubmitting = false;
+      });
+    }
+  }
+
+  Future<void> _register(StudentRegistration registration) async {
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final user = await widget.authService.register(
+        registration: registration,
+      );
+      if (!mounted) return;
+      setState(() {
+        _user = user;
+        _isSubmitting = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = _userFacingError(error);
+        _isSubmitting = false;
+      });
+    }
+  }
+
+  Future<void> _logout() async {
+    String? errorMessage;
+    try {
+      await widget.authService.logout();
+    } catch (_) {
+      errorMessage =
+          'Sesi lokal dihapus, tetapi server belum mengonfirmasi logout.';
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _user = null;
+      _errorMessage = errorMessage;
+    });
+  }
+
+  String _userFacingError(Object error) {
+    if (error is AuthFailure) {
+      return error.message;
+    }
+    return 'Terjadi kendala. Silakan coba lagi.';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isRestoring) {
+      return const Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(
+            color: Color(0xFF8DB9F0),
+            semanticsLabel: 'Memeriksa sesi',
+          ),
+        ),
+      );
+    }
+
+    final user = _user;
+    if (user != null) {
+      return ProfileScreen(user: user, onLogout: _logout);
+    }
+
+    return LoginScreen(
+      errorMessage: _errorMessage,
+      isLoading: _isSubmitting,
+      onSubmit: _login,
+      onRegister: _register,
+    );
+  }
+}
