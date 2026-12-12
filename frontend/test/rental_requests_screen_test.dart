@@ -25,7 +25,11 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: RentalRequestsScreen(authService: service, onBack: () {}),
+        home: RentalRequestsScreen(
+          authService: service,
+          onBack: () {},
+          onOpenRequest: (_) {},
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -69,7 +73,11 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: RentalRequestsScreen(authService: service, onBack: () {}),
+        home: RentalRequestsScreen(
+          authService: service,
+          onBack: () {},
+          onOpenRequest: (_) {},
+        ),
       ),
     );
     await tester.pump();
@@ -109,6 +117,7 @@ void main() {
         home: RentalRequestsScreen(
           authService: service,
           onBack: () => didGoBack = true,
+          onOpenRequest: (_) {},
         ),
       ),
     );
@@ -116,6 +125,30 @@ void main() {
     await tester.tap(find.byKey(const Key('rentalRequests.back')));
 
     expect(didGoBack, isTrue);
+  });
+
+  testWidgets('opens the selected rental request from its card', (tester) async {
+    String? openedRequestId;
+    final service = AuthService(
+      baseUrl: 'http://localhost:8000/api',
+      tokenStore: _MemoryTokenStore()..value = 'synthetic-list-token',
+      client: MockClient((request) async => _jsonResponse(_rentalRequestsResponse())),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RentalRequestsScreen(
+          authService: service,
+          onBack: () {},
+          onOpenRequest: (id) => openedRequestId = id,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('rentalRequests.request.64.open')));
+
+    expect(openedRequestId, '64');
   });
 }
 

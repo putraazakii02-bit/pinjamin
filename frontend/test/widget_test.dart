@@ -98,6 +98,15 @@ void main() {
           return _rentalRequestsResponse(id: 65);
         }
 
+        if (request.url.path == '/api/rental-requests/65') {
+          expect(request.method, 'GET');
+          expect(
+            request.headers['authorization'],
+            'Bearer synthetic-widget-token',
+          );
+          return _rentalRequestDetailResponse();
+        }
+
         fail('Unexpected request: ${request.method} ${request.url.path}');
       }),
     );
@@ -172,6 +181,23 @@ void main() {
       find.text('Negosiasi terakhir: Rp 23000.00 / hari · Menunggu respons'),
       findsOneWidget,
     );
+
+    await tester.tap(find.byKey(const Key('rentalRequests.request.65.open')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('rentalRequestDetail.title')), findsOneWidget);
+    expect(find.text('Tripod Foto'), findsOneWidget);
+    await tester.drag(
+      find.byKey(const Key('rentalRequestDetail.content')),
+      const Offset(0, -500),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('rentalRequestDetail.accept')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('rentalRequestDetail.back')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('Pengajuan'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('rentalRequests.back')));
     await tester.pump();
@@ -300,12 +326,55 @@ void main() {
   });
 }
 
+http.Response _rentalRequestDetailResponse() {
+  final negotiation = {
+    'id': 76,
+    'request_id': 65,
+    'proposer_id': 10,
+    'proposed_daily_price': '23000.00',
+    'proposed_start_at': '2035-05-10T09:00:00.000000Z',
+    'proposed_due_at': '2035-05-11T09:00:00.000000Z',
+    'message': 'Pesan negosiasi sintetis.',
+    'status': 'pending',
+    'responded_by': null,
+    'responded_at': null,
+  };
+  return _jsonResponse({
+    'data': {
+      'id': 65,
+      'item_id': 27,
+      'borrower_id': 10,
+      'request_message': 'Pesan pengajuan sintetis.',
+      'status': 'negotiating',
+      'cancelled_at': null,
+      'created_at': '2035-05-01T10:00:00.000000Z',
+      'item': {
+        'id': 27,
+        'owner_id': 9,
+        'category_id': 3,
+        'title': 'Tripod Foto',
+        'description': 'Tripod sintetis untuk widget test.',
+        'daily_price': '25000.00',
+        'item_condition': 'good',
+        'condition_notes': null,
+        'listing_status': 'active',
+      },
+      'owner': {'id': 9, 'name': 'Synthetic Owner'},
+      'borrower': {'id': 10, 'name': 'Synthetic Borrower'},
+      'negotiations': [negotiation],
+      'latest_negotiation': negotiation,
+      'initial_negotiation': negotiation,
+      'transaction': null,
+    },
+  });
+}
+
 http.Response _catalogResponse() {
   return _jsonResponse({
     'data': [
       {
         'id': 27,
-        'owner_id': 8,
+        'owner_id': 9,
         'category_id': 3,
         'title': 'Kamera Analog',
         'description': 'Kamera untuk kebutuhan fotografi.',
@@ -364,7 +433,7 @@ http.Response _rentalRequestsResponse({required int id}) {
           'created_at': '2026-12-10T09:00:00.000000Z',
           'updated_at': '2026-12-10T09:00:00.000000Z',
         },
-        'owner': {'id': 8, 'name': 'Synthetic Owner'},
+        'owner': {'id': 9, 'name': 'Synthetic Owner'},
         'borrower': {'id': 10, 'name': 'Synthetic Borrower'},
         'negotiations': [
           {

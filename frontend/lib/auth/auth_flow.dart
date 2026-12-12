@@ -5,6 +5,7 @@ import '../screens/item_detail_screen.dart';
 import '../screens/login_screen.dart';
 import '../screens/profile_screen.dart';
 import '../screens/rental_requests_screen.dart';
+import '../screens/rental_request_detail_screen.dart';
 import 'auth_service.dart';
 
 class AuthFlow extends StatefulWidget {
@@ -24,6 +25,7 @@ class _AuthFlowState extends State<AuthFlow> {
   bool _showProfile = false;
   bool _showRentalRequests = false;
   String? _selectedItemId;
+  String? _selectedRentalRequestId;
 
   @override
   void initState() {
@@ -40,6 +42,7 @@ class _AuthFlowState extends State<AuthFlow> {
         _showProfile = false;
         _showRentalRequests = false;
         _selectedItemId = null;
+        _selectedRentalRequestId = null;
         _isRestoring = false;
       });
     } catch (error) {
@@ -68,6 +71,7 @@ class _AuthFlowState extends State<AuthFlow> {
         _showProfile = false;
         _showRentalRequests = false;
         _selectedItemId = null;
+        _selectedRentalRequestId = null;
         _isSubmitting = false;
       });
     } catch (error) {
@@ -95,6 +99,7 @@ class _AuthFlowState extends State<AuthFlow> {
         _showProfile = false;
         _showRentalRequests = false;
         _selectedItemId = null;
+        _selectedRentalRequestId = null;
         _isSubmitting = false;
       });
     } catch (error) {
@@ -121,6 +126,7 @@ class _AuthFlowState extends State<AuthFlow> {
       _showProfile = false;
       _showRentalRequests = false;
       _selectedItemId = null;
+      _selectedRentalRequestId = null;
       _errorMessage = errorMessage;
     });
   }
@@ -130,6 +136,7 @@ class _AuthFlowState extends State<AuthFlow> {
       _showProfile = true;
       _showRentalRequests = false;
       _selectedItemId = null;
+      _selectedRentalRequestId = null;
     });
   }
 
@@ -138,6 +145,7 @@ class _AuthFlowState extends State<AuthFlow> {
       _showProfile = false;
       _showRentalRequests = false;
       _selectedItemId = null;
+      _selectedRentalRequestId = null;
     });
   }
 
@@ -146,6 +154,7 @@ class _AuthFlowState extends State<AuthFlow> {
       _showProfile = false;
       _showRentalRequests = false;
       _selectedItemId = itemId;
+      _selectedRentalRequestId = null;
     });
   }
 
@@ -155,11 +164,24 @@ class _AuthFlowState extends State<AuthFlow> {
       _showProfile = false;
       _showRentalRequests = true;
       _selectedItemId = null;
+      _selectedRentalRequestId = null;
     });
   }
 
+  void _openRentalRequest(String rentalRequestId) {
+    if (_user?.role != 'student' || !_showRentalRequests) return;
+    setState(() => _selectedRentalRequestId = rentalRequestId);
+  }
+
+  void _closeRentalRequest() {
+    setState(() => _selectedRentalRequestId = null);
+  }
+
   void _closeRentalRequests() {
-    setState(() => _showRentalRequests = false);
+    setState(() {
+      _showRentalRequests = false;
+      _selectedRentalRequestId = null;
+    });
   }
 
   void _closeItem() {
@@ -197,9 +219,19 @@ class _AuthFlowState extends State<AuthFlow> {
       }
 
       if (_showRentalRequests && user.role == 'student') {
+        final selectedRentalRequestId = _selectedRentalRequestId;
+        if (selectedRentalRequestId != null) {
+          return RentalRequestDetailScreen(
+            rentalRequestId: selectedRentalRequestId,
+            user: user,
+            authService: widget.authService,
+            onBack: _closeRentalRequest,
+          );
+        }
         return RentalRequestsScreen(
           authService: widget.authService,
           onBack: _closeRentalRequests,
+          onOpenRequest: _openRentalRequest,
         );
       }
 

@@ -20,10 +20,12 @@ class RentalRequestsScreen extends StatefulWidget {
     super.key,
     required this.authService,
     required this.onBack,
+    required this.onOpenRequest,
   });
 
   final AuthService authService;
   final VoidCallback onBack;
+  final ValueChanged<String> onOpenRequest;
 
   @override
   State<RentalRequestsScreen> createState() => _RentalRequestsScreenState();
@@ -298,6 +300,7 @@ class _RentalRequestsScreenState extends State<RentalRequestsScreen> {
             ? tabState.requests[index].ownerName
             : tabState.requests[index].borrowerName,
         index: index,
+        onTap: () => widget.onOpenRequest(tabState.requests[index].id),
       ),
       separatorBuilder: (context, index) => const SizedBox(height: 12),
     );
@@ -309,11 +312,13 @@ class _RentalRequestCard extends StatelessWidget {
     required this.request,
     required this.otherPartyName,
     required this.index,
+    required this.onTap,
   });
 
   final RentalRequestSummary request;
   final String? otherPartyName;
   final int index;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -337,11 +342,15 @@ class _RentalRequestCard extends StatelessWidget {
         surfaceTintColor: Colors.transparent,
         shadowColor: PinjaminColors.deepInk.withValues(alpha: 0.12),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(21)),
-        child: Padding(
-          padding: const EdgeInsets.all(17),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+        child: InkWell(
+          key: Key('rentalRequests.request.${request.id}.open'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(21),
+          child: Padding(
+            padding: const EdgeInsets.all(17),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -414,7 +423,8 @@ class _RentalRequestCard extends StatelessWidget {
                   ),
                 ),
               ],
-            ],
+              ],
+            ),
           ),
         ),
       ),

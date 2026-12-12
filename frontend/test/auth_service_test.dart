@@ -391,6 +391,251 @@ void main() {
     });
 
     test(
+      'loads rental request details with bearer auth and parses negotiations',
+      () async {
+        final requests = <http.Request>[];
+        final service = AuthService(
+          baseUrl: 'http://localhost:8000/api',
+          tokenStore: MemoryTokenStore()..value = 'synthetic-detail-token',
+          client: MockClient((request) async {
+            requests.add(request);
+            return _jsonResponse({'data': _rentalRequestDetailsJson()});
+          }),
+        );
+        addTearDown(service.close);
+
+        final details = await service.loadRentalRequestDetails('64');
+
+        expect(requests, hasLength(1));
+        expect(requests.single.method, 'GET');
+        expect(requests.single.url.path, '/api/rental-requests/64');
+        expect(
+          requests.single.headers['authorization'],
+          'Bearer synthetic-detail-token',
+        );
+        expect(details.id, '64');
+        expect(details.item.id, '27');
+        expect(details.item.ownerId, '9');
+        expect(details.item.title, 'Tripod Foto');
+        expect(details.item.description, 'Tripod sintetis untuk pengujian.');
+        expect(details.item.dailyPrice, '25000.00');
+        expect(details.item.itemCondition, 'good');
+        expect(details.item.conditionNotes, 'Kondisi sintetis terawat.');
+        expect(details.item.listingStatus, 'active');
+        expect(details.owner.name, 'Synthetic Owner');
+        expect(details.borrower.id, '10');
+        expect(details.borrower.name, 'Synthetic Borrower');
+        expect(details.requestMessage, 'Pesan pengajuan sintetis.');
+        expect(details.negotiations, hasLength(1));
+        expect(details.negotiations.single.id, '76');
+        expect(details.negotiations.single.requestId, details.id);
+        expect(details.negotiations.single.proposerId, '10');
+        expect(details.negotiations.single.proposedDailyPrice, '23000.00');
+        expect(
+          details.negotiations.single.proposedStartAt,
+          DateTime.utc(2035, 5, 10, 9),
+        );
+        expect(
+          details.negotiations.single.proposedDueAt,
+          DateTime.utc(2035, 5, 11, 9),
+        );
+        expect(details.negotiations.single.message, 'Pesan tawaran sintetis.');
+        expect(details.negotiations.single.status, 'pending');
+        expect(details.negotiations.single.respondedBy, isNull);
+        expect(details.negotiations.single.respondedAt, isNull);
+      },
+    );
+
+    test('shows negotiation actions only to the non-proposer recipient', () {
+      final ownerReceivesBorrowerOffer = RentalRequestDetails.fromApiJson(
+        _rentalRequestDetailsJson(proposerId: 10),
+      );
+      final ownerActions = ownerReceivesBorrowerOffer.actionsFor(
+        currentUserId: '9',
+        currentUserRole: 'student',
+      );
+      expect(ownerActions.canAccept, isTrue);
+      expect(ownerActions.canCounter, isTrue);
+      expect(ownerActions.canReject, isTrue);
+
+      final borrowerReceivesOwnerOffer = RentalRequestDetails.fromApiJson(
+        _rentalRequestDetailsJson(proposerId: 9),
+      );
+      final borrowerActions = borrowerReceivesOwnerOffer.actionsFor(
+        currentUserId: '10',
+        currentUserRole: 'student',
+      );
+      expect(borrowerActions.canAccept, isTrue);
+      expect(borrowerActions.canCounter, isTrue);
+      expect(borrowerActions.canReject, isFalse);
+
+      final proposerActions = ownerReceivesBorrowerOffer.actionsFor(
+        currentUserId: '10',
+        currentUserRole: 'student',
+      );
+      expect(proposerActions.canAccept, isFalse);
+      expect(proposerActions.canCounter, isFalse);
+      expect(proposerActions.canReject, isFalse);
+
+      final completedRequest = RentalRequestDetails.fromApiJson(
+        _rentalRequestDetailsJson(
+          requestStatus: 'accepted',
+          negotiationStatus: 'accepted',
+        ),
+      );
+      final completedActions = completedRequest.actionsFor(
+        currentUserId: '9',
+        currentUserRole: 'student',
+      );
+      expect(completedActions.canAccept, isFalse);
+      expect(completedActions.canCounter, isFalse);
+      expect(completedActions.canReject, isFalse);
+
+      final completedOffer = RentalRequestDetails.fromApiJson(
+        _rentalRequestDetailsJson(negotiationStatus: 'superseded'),
+      );
+      final completedOfferActions = completedOffer.actionsFor(
+        currentUserId: '9',
+        currentUserRole: 'student',
+      );
+      expect(completedOfferActions.canAccept, isFalse);
+      expect(completedOfferActions.canCounter, isFalse);
+      expect(completedOfferActions.canReject, isFalse);
+
+      final nonStudentActions = ownerReceivesBorrowerOffer.actionsFor(
+        currentUserId: '9',
+        currentUserRole: 'owner',
+      );
+      expect(nonStudentActions.canAccept, isFalse);
+      expect(nonStudentActions.canCounter, isFalse);
+      expect(nonStudentActions.canReject, isFalse);
+    });
+
+    test(
+      'sends accept, counter and reject actions with documented payload only',
+      () async {
+        final requests = <http.Request>[];
+        final service = AuthService(
+          baseUrl: 'http://localhost:8000/api',
+          tokenStore: MemoryTokenStore()..value = 'synthetic-action-token',
+          client: MockClient((request) async {
+            requests.add(request);
+            expect(
+              request.headers['authorization'],
+              'Bearer synthetic-action-token',
+            );
+            return _jsonResponse({'data': _rentalRequestDetailsJson()});
+          }),
+        );
+        addTearDown(service.close);
+
+        await service.acceptRentalNegotiation(
+          rentalRequestId: '64',
+          negotiationId: '76',
+        );
+        await service.counterRentalNegotiation(
+          rentalRequestId: '64',
+          negotiationId: '76',
+          proposedDailyPrice: '24000.50',
+          proposedStartAt: DateTime.utc(2035, 6, 1, 10),
+          proposedDueAt: DateTime.utc(2035, 6, 2, 10),
+          message: 'Pesan counter sintetis.',
+        );
+        await service.rejectRentalNegotiation(
+          rentalRequestId: '64',
+          negotiationId: '76',
+        );
+
+        expect(requests, hasLength(3));
+        expect(requests.map((request) => (request.method, request.url.path)), [
+          ('PATCH', '/api/rental-requests/64/negotiations/76/accept'),
+          ('PATCH', '/api/rental-requests/64/negotiations/76/counter'),
+          ('PATCH', '/api/rental-requests/64/negotiations/76/reject'),
+        ]);
+        expect(requests[0].body, isEmpty);
+        expect(jsonDecode(requests[1].body), {
+          'proposed_daily_price': '24000.50',
+          'proposed_start_at': '2035-06-01T10:00:00.000Z',
+          'proposed_due_at': '2035-06-02T10:00:00.000Z',
+          'message': 'Pesan counter sintetis.',
+        });
+        for (final request in requests) {
+          if (request.body.isNotEmpty) {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            expect(body, isNot(contains('borrower_id')));
+            expect(body, isNot(contains('proposer_id')));
+          }
+        }
+      },
+    );
+
+    test(
+      'maps rental negotiation server errors without inventing causes',
+      () async {
+        final cases = [
+          (
+            status: 401,
+            body: {'message': 'Sensitive authentication detail.'},
+            expected: 'Sesi tidak valid. Silakan masuk kembali.',
+          ),
+          (
+            status: 403,
+            body: {'message': 'Aksi ini tidak diizinkan.'},
+            expected: 'Aksi ini tidak diizinkan.',
+          ),
+          (
+            status: 404,
+            body: {'message': 'Sensitive resource detail.'},
+            expected: 'Pengajuan tidak dapat diproses. Silakan coba lagi.',
+          ),
+          (
+            status: 409,
+            body: {'message': 'Waktu mulai penawaran sudah lewat.'},
+            expected: 'Waktu mulai penawaran sudah lewat.',
+          ),
+          (
+            status: 422,
+            body: {
+              'message': 'The given data was invalid.',
+              'errors': {
+                'proposed_start_at': [
+                  'Waktu mulai penawaran tidak boleh sebelum waktu sekarang.',
+                ],
+              },
+            },
+            expected:
+                'Waktu mulai penawaran tidak boleh sebelum waktu sekarang.',
+          ),
+        ];
+
+        for (final testCase in cases) {
+          final service = AuthService(
+            tokenStore: MemoryTokenStore()..value = 'synthetic-error-token',
+            client: MockClient(
+              (_) async =>
+                  _jsonResponse(testCase.body, statusCode: testCase.status),
+            ),
+          );
+          addTearDown(service.close);
+
+          await expectLater(
+            service.acceptRentalNegotiation(
+              rentalRequestId: '64',
+              negotiationId: '76',
+            ),
+            throwsA(
+              isA<AuthFailure>().having(
+                (error) => error.message,
+                'message',
+                testCase.expected,
+              ),
+            ),
+          );
+        }
+      },
+    );
+
+    test(
       'submits rental requests with the bearer token and UTC instants',
       () async {
         final tokenStore = MemoryTokenStore()
@@ -869,6 +1114,54 @@ Map<String, dynamic> _profileResponse() {
       'whatsapp_number': '081234567890',
       'profile_photo_path': null,
     },
+  };
+}
+
+Map<String, dynamic> _rentalRequestDetailsJson({
+  int proposerId = 10,
+  String requestStatus = 'negotiating',
+  String negotiationStatus = 'pending',
+  int negotiationRequestId = 64,
+}) {
+  final negotiation = {
+    'id': 76,
+    'request_id': negotiationRequestId,
+    'proposer_id': proposerId,
+    'proposed_daily_price': '23000.00',
+    'proposed_start_at': '2035-05-10T09:00:00.000000Z',
+    'proposed_due_at': '2035-05-11T09:00:00.000000Z',
+    'message': 'Pesan tawaran sintetis.',
+    'status': negotiationStatus,
+    'responded_by': null,
+    'responded_at': null,
+  };
+  return {
+    'id': 64,
+    'item_id': 27,
+    'borrower_id': 10,
+    'request_message': 'Pesan pengajuan sintetis.',
+    'status': requestStatus,
+    'cancelled_at': null,
+    'created_at': '2035-05-01T10:00:00.000000Z',
+    'item': {
+      'id': 27,
+      'owner_id': 9,
+      'category_id': 3,
+      'title': 'Tripod Foto',
+      'description': 'Tripod sintetis untuk pengujian.',
+      'daily_price': '25000.00',
+      'item_condition': 'good',
+      'condition_notes': 'Kondisi sintetis terawat.',
+      'listing_status': 'active',
+      'created_at': '2035-04-20T10:00:00.000000Z',
+      'updated_at': '2035-04-20T10:00:00.000000Z',
+    },
+    'owner': {'id': 9, 'name': 'Synthetic Owner'},
+    'borrower': {'id': 10, 'name': 'Synthetic Borrower'},
+    'negotiations': [negotiation],
+    'latest_negotiation': negotiation,
+    'initial_negotiation': negotiation,
+    'transaction': null,
   };
 }
 

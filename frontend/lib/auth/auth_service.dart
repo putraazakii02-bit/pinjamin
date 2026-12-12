@@ -372,6 +372,279 @@ class RentalRequestSummary {
   }
 }
 
+class RentalRequestParty {
+  const RentalRequestParty({required this.id, required this.name});
+
+  final String id;
+  final String name;
+
+  factory RentalRequestParty.fromApiJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final name = json['name'];
+    if ((id is! int && id is! String) || name is! String) {
+      throw const AuthFailure('Data pihak pengajuan dari server tidak valid.');
+    }
+
+    return RentalRequestParty(id: id.toString(), name: name);
+  }
+}
+
+class RentalRequestItemDetails {
+  const RentalRequestItemDetails({
+    required this.id,
+    required this.ownerId,
+    required this.categoryId,
+    required this.title,
+    required this.description,
+    required this.dailyPrice,
+    required this.itemCondition,
+    required this.conditionNotes,
+    required this.listingStatus,
+  });
+
+  final String id;
+  final String ownerId;
+  final String categoryId;
+  final String title;
+  final String description;
+  final String dailyPrice;
+  final String itemCondition;
+  final String? conditionNotes;
+  final String listingStatus;
+
+  factory RentalRequestItemDetails.fromApiJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final ownerId = json['owner_id'];
+    final categoryId = json['category_id'];
+    final conditionNotes = json['condition_notes'];
+    final dailyPrice = json['daily_price'];
+    if ((id is! int && id is! String) ||
+        (ownerId is! int && ownerId is! String) ||
+        (categoryId is! int && categoryId is! String) ||
+        json['title'] is! String ||
+        json['description'] is! String ||
+        (dailyPrice is! String && dailyPrice is! num) ||
+        json['item_condition'] is! String ||
+        (conditionNotes != null && conditionNotes is! String) ||
+        json['listing_status'] is! String) {
+      throw const AuthFailure('Data barang pengajuan dari server tidak valid.');
+    }
+
+    return RentalRequestItemDetails(
+      id: id.toString(),
+      ownerId: ownerId.toString(),
+      categoryId: categoryId.toString(),
+      title: json['title'] as String,
+      description: json['description'] as String,
+      dailyPrice: dailyPrice.toString(),
+      itemCondition: json['item_condition'] as String,
+      conditionNotes: conditionNotes as String?,
+      listingStatus: json['listing_status'] as String,
+    );
+  }
+}
+
+class RentalNegotiationDetails {
+  const RentalNegotiationDetails({
+    required this.id,
+    required this.requestId,
+    required this.proposerId,
+    required this.proposedDailyPrice,
+    required this.proposedStartAt,
+    required this.proposedDueAt,
+    required this.message,
+    required this.status,
+    required this.respondedBy,
+    required this.respondedAt,
+  });
+
+  final String id;
+  final String requestId;
+  final String proposerId;
+  final String proposedDailyPrice;
+  final DateTime proposedStartAt;
+  final DateTime proposedDueAt;
+  final String? message;
+  final String status;
+  final String? respondedBy;
+  final DateTime? respondedAt;
+
+  factory RentalNegotiationDetails.fromApiJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final requestId = json['request_id'];
+    final proposerId = json['proposer_id'];
+    final dailyPrice = json['proposed_daily_price'];
+    final startAt = json['proposed_start_at'];
+    final dueAt = json['proposed_due_at'];
+    final message = json['message'];
+    final status = json['status'];
+    final respondedBy = json['responded_by'];
+    final respondedAt = json['responded_at'];
+    if ((id is! int && id is! String) ||
+        (requestId is! int && requestId is! String) ||
+        (proposerId is! int && proposerId is! String) ||
+        (dailyPrice is! String && dailyPrice is! num) ||
+        startAt is! String ||
+        dueAt is! String ||
+        (message != null && message is! String) ||
+        status is! String ||
+        (respondedBy != null && respondedBy is! int && respondedBy is! String) ||
+        (respondedAt != null && respondedAt is! String)) {
+      throw const AuthFailure('Data negosiasi dari server tidak valid.');
+    }
+
+    return RentalNegotiationDetails(
+      id: id.toString(),
+      requestId: requestId.toString(),
+      proposerId: proposerId.toString(),
+      proposedDailyPrice: dailyPrice.toString(),
+      proposedStartAt: _parseApiDateTime(startAt),
+      proposedDueAt: _parseApiDateTime(dueAt),
+      message: message as String?,
+      status: status,
+      respondedBy: respondedBy?.toString(),
+      respondedAt: respondedAt == null
+          ? null
+          : _parseApiDateTime(respondedAt),
+    );
+  }
+}
+
+class RentalNegotiationActionAvailability {
+  const RentalNegotiationActionAvailability({
+    required this.canAccept,
+    required this.canCounter,
+    required this.canReject,
+  });
+
+  final bool canAccept;
+  final bool canCounter;
+  final bool canReject;
+}
+
+class RentalRequestDetails {
+  const RentalRequestDetails({
+    required this.id,
+    required this.itemId,
+    required this.borrowerId,
+    required this.requestMessage,
+    required this.status,
+    required this.cancelledAt,
+    required this.createdAt,
+    required this.item,
+    required this.owner,
+    required this.borrower,
+    required this.negotiations,
+  });
+
+  final String id;
+  final String itemId;
+  final String borrowerId;
+  final String? requestMessage;
+  final String status;
+  final DateTime? cancelledAt;
+  final DateTime createdAt;
+  final RentalRequestItemDetails item;
+  final RentalRequestParty owner;
+  final RentalRequestParty borrower;
+  final List<RentalNegotiationDetails> negotiations;
+
+  RentalNegotiationActionAvailability actionsFor({
+    required String currentUserId,
+    required String? currentUserRole,
+  }) {
+    final pending = negotiations
+        .where((negotiation) => negotiation.status == 'pending')
+        .toList(growable: false);
+    final isRequestActive = status == 'pending' || status == 'negotiating';
+    final isParty = currentUserId == owner.id || currentUserId == borrower.id;
+    final canRespond =
+        currentUserRole == 'student' &&
+        isRequestActive &&
+        isParty &&
+        pending.length == 1 &&
+        pending.single.requestId == id &&
+        pending.single.proposerId != currentUserId;
+
+    return RentalNegotiationActionAvailability(
+      canAccept: canRespond,
+      canCounter: canRespond,
+      canReject: canRespond && currentUserId == owner.id,
+    );
+  }
+
+  factory RentalRequestDetails.fromApiJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final itemId = json['item_id'];
+    final borrowerId = json['borrower_id'];
+    final requestMessage = json['request_message'];
+    final status = json['status'];
+    final cancelledAt = json['cancelled_at'];
+    final createdAt = json['created_at'];
+    final rawItem = json['item'];
+    final rawOwner = json['owner'];
+    final rawBorrower = json['borrower'];
+    final rawNegotiations = json['negotiations'];
+
+    if ((id is! int && id is! String) ||
+        (itemId is! int && itemId is! String) ||
+        (borrowerId is! int && borrowerId is! String) ||
+        (requestMessage != null && requestMessage is! String) ||
+        status is! String ||
+        (cancelledAt != null && cancelledAt is! String) ||
+        createdAt is! String ||
+        rawItem is! Map<String, dynamic> ||
+        rawOwner is! Map<String, dynamic> ||
+        rawBorrower is! Map<String, dynamic> ||
+        rawNegotiations is! List) {
+      throw const AuthFailure('Data detail pengajuan dari server tidak valid.');
+    }
+
+    final item = RentalRequestItemDetails.fromApiJson(rawItem);
+    final owner = RentalRequestParty.fromApiJson(rawOwner);
+    final borrower = RentalRequestParty.fromApiJson(rawBorrower);
+    if (item.id != itemId.toString() ||
+        owner.id != item.ownerId ||
+        borrower.id != borrowerId.toString()) {
+      throw const AuthFailure('Data detail pengajuan dari server tidak valid.');
+    }
+
+    final negotiations = <RentalNegotiationDetails>[];
+    for (final rawNegotiation in rawNegotiations) {
+      if (rawNegotiation is! Map<String, dynamic>) {
+        throw const AuthFailure('Data negosiasi dari server tidak valid.');
+      }
+      final negotiation = RentalNegotiationDetails.fromApiJson(rawNegotiation);
+      if (negotiation.requestId != id.toString()) {
+        throw const AuthFailure('Data negosiasi dari server tidak valid.');
+      }
+      negotiations.add(negotiation);
+    }
+
+    return RentalRequestDetails(
+      id: id.toString(),
+      itemId: itemId.toString(),
+      borrowerId: borrowerId.toString(),
+      requestMessage: requestMessage as String?,
+      status: status,
+      cancelledAt: cancelledAt == null ? null : _parseApiDateTime(cancelledAt),
+      createdAt: _parseApiDateTime(createdAt),
+      item: item,
+      owner: owner,
+      borrower: borrower,
+      negotiations: List.unmodifiable(negotiations),
+    );
+  }
+}
+
+DateTime _parseApiDateTime(String value) {
+  try {
+    return DateTime.parse(value);
+  } on FormatException {
+    throw const AuthFailure('Data waktu dari server tidak valid.');
+  }
+}
+
 class AuthService {
   AuthService({
     http.Client? client,
@@ -514,6 +787,98 @@ class AuthService {
 
   Future<List<RentalRequestSummary>> loadIncomingRentalRequests() {
     return _loadRentalRequests('/incoming/rental-requests');
+  }
+
+  Future<RentalRequestDetails> loadRentalRequestDetails(
+    String rentalRequestId,
+  ) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'GET',
+      '/rental-requests/${Uri.encodeComponent(rentalRequestId)}',
+      token: token,
+    );
+    if (response.statusCode != 200) {
+      throw _rentalRequestFailure(response);
+    }
+
+    final payload = _decodeObject(response.body);
+    final rawRequest = payload['data'];
+    if (rawRequest is! Map<String, dynamic>) {
+      throw const AuthFailure('Data detail pengajuan dari server tidak valid.');
+    }
+    return RentalRequestDetails.fromApiJson(rawRequest);
+  }
+
+  Future<void> acceptRentalNegotiation({
+    required String rentalRequestId,
+    required String negotiationId,
+  }) {
+    return _sendNegotiationAction(
+      rentalRequestId: rentalRequestId,
+      negotiationId: negotiationId,
+      action: 'accept',
+    );
+  }
+
+  Future<void> rejectRentalNegotiation({
+    required String rentalRequestId,
+    required String negotiationId,
+  }) {
+    return _sendNegotiationAction(
+      rentalRequestId: rentalRequestId,
+      negotiationId: negotiationId,
+      action: 'reject',
+    );
+  }
+
+  Future<void> counterRentalNegotiation({
+    required String rentalRequestId,
+    required String negotiationId,
+    required String proposedDailyPrice,
+    required DateTime proposedStartAt,
+    required DateTime proposedDueAt,
+    String? message,
+  }) async {
+    final payload = <String, String>{
+      'proposed_daily_price': proposedDailyPrice,
+      'proposed_start_at': proposedStartAt.toUtc().toIso8601String(),
+      'proposed_due_at': proposedDueAt.toUtc().toIso8601String(),
+      if (message != null && message.isNotEmpty) 'message': message,
+    };
+    await _sendNegotiationAction(
+      rentalRequestId: rentalRequestId,
+      negotiationId: negotiationId,
+      action: 'counter',
+      body: payload,
+    );
+  }
+
+  Future<void> _sendNegotiationAction({
+    required String rentalRequestId,
+    required String negotiationId,
+    required String action,
+    Map<String, String>? body,
+  }) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'PATCH',
+      '/rental-requests/${Uri.encodeComponent(rentalRequestId)}'
+          '/negotiations/${Uri.encodeComponent(negotiationId)}/$action',
+      token: token,
+      body: body,
+    );
+    if (response.statusCode != 200) {
+      throw _rentalRequestFailure(response);
+    }
   }
 
   Future<List<RentalRequestSummary>> _loadRentalRequests(String path) async {
@@ -692,6 +1057,11 @@ class AuthService {
           body: body == null ? null : jsonEncode(body),
         ),
         'GET' => _client.get(uri, headers: headers),
+        'PATCH' => _client.patch(
+          uri,
+          headers: headers,
+          body: body == null ? null : jsonEncode(body),
+        ),
         _ => throw ArgumentError.value(method, 'method'),
       };
       return await request.timeout(const Duration(seconds: 15));
