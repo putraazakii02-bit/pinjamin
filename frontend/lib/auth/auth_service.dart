@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -145,6 +146,128 @@ class AuthenticatedUser {
   }
 }
 
+class CatalogItemImage {
+  const CatalogItemImage({
+    required this.id,
+    required this.url,
+    required this.isPrimary,
+    required this.sortOrder,
+  });
+
+  final String id;
+  final String url;
+  final bool isPrimary;
+  final int sortOrder;
+
+  factory CatalogItemImage.fromApiJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final url = json['url'];
+    final isPrimary = json['is_primary'];
+    final sortOrder = json['sort_order'];
+    final uri = url is String ? Uri.tryParse(url) : null;
+
+    if ((id is! int && id is! String) ||
+        uri == null ||
+        !uri.hasScheme ||
+        uri.host.isEmpty ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        isPrimary is! bool ||
+        sortOrder is! int) {
+      throw const AuthFailure('Data gambar katalog dari server tidak valid.');
+    }
+
+    return CatalogItemImage(
+      id: id.toString(),
+      url: url,
+      isPrimary: isPrimary,
+      sortOrder: sortOrder,
+    );
+  }
+}
+
+class CatalogItem {
+  const CatalogItem({
+    required this.id,
+    required this.ownerId,
+    required this.categoryId,
+    required this.title,
+    required this.description,
+    required this.dailyPrice,
+    required this.itemCondition,
+    required this.conditionNotes,
+    required this.listingStatus,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.images,
+  });
+
+  final String id;
+  final String ownerId;
+  final String categoryId;
+  final String title;
+  final String description;
+  final String dailyPrice;
+  final String itemCondition;
+  final String? conditionNotes;
+  final String listingStatus;
+  final String createdAt;
+  final String updatedAt;
+  final List<CatalogItemImage> images;
+
+  factory CatalogItem.fromApiJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final ownerId = json['owner_id'];
+    final categoryId = json['category_id'];
+    final conditionNotes = json['condition_notes'];
+    final rawImages = json['images'];
+
+    if ((id is! int && id is! String) ||
+        (ownerId is! int && ownerId is! String) ||
+        (categoryId is! int && categoryId is! String) ||
+        json['title'] is! String ||
+        json['description'] is! String ||
+        json['daily_price'] is! String ||
+        json['item_condition'] is! String ||
+        (conditionNotes != null && conditionNotes is! String) ||
+        json['listing_status'] is! String ||
+        json['created_at'] is! String ||
+        json['updated_at'] is! String ||
+        rawImages is! List) {
+      throw const AuthFailure('Data katalog dari server tidak valid.');
+    }
+
+    final images = <CatalogItemImage>[];
+    for (final rawImage in rawImages) {
+      if (rawImage is! Map<String, dynamic>) {
+        throw const AuthFailure('Data gambar katalog dari server tidak valid.');
+      }
+      images.add(CatalogItemImage.fromApiJson(rawImage));
+    }
+
+    return CatalogItem(
+      id: id.toString(),
+      ownerId: ownerId.toString(),
+      categoryId: categoryId.toString(),
+      title: json['title'] as String,
+      description: json['description'] as String,
+      dailyPrice: json['daily_price'] as String,
+      itemCondition: json['item_condition'] as String,
+      conditionNotes: conditionNotes as String?,
+      listingStatus: json['listing_status'] as String,
+      createdAt: json['created_at'] as String,
+      updatedAt: json['updated_at'] as String,
+      images: List.unmodifiable(images),
+    );
+  }
+
+  CatalogItemImage? get primaryImage {
+    for (final image in images) {
+      if (image.isPrimary) return image;
+    }
+    return images.isEmpty ? null : images.first;
+  }
+}
+
 class AuthService {
   AuthService({
     http.Client? client,
@@ -251,6 +374,88 @@ class AuthService {
     final user = AuthenticatedUser.fromApiJson(_decodeObject(response.body));
     _activeToken = token;
     return user;
+  }
+
+  Future<List<CatalogItem>> loadItems() async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send('GET', '/items', token: token);
+    if (response.statusCode != 200) {
+      throw _failureForStatus(response.statusCode);
+    }
+
+    final payload = _decodeObject(response.body);
+    final rawItems = payload['data'];
+    if (rawItems is! List) {
+      throw const AuthFailure('Data katalog dari server tidak valid.');
+    }
+
+    final items = <CatalogItem>[];
+    for (final rawItem in rawItems) {
+      if (rawItem is! Map<String, dynamic>) {
+        throw const AuthFailure('Data katalog dari server tidak valid.');
+      }
+      items.add(CatalogItem.fromApiJson(rawItem));
+    }
+
+    return List.unmodifiable(items);
+  }
+
+  Future<Uint8List> loadItemImage(String imageUrl) async {
+    final imageUri = Uri.tryParse(imageUrl);
+    final apiUri = Uri.parse(_baseUrl);
+    if (imageUri == null ||
+        !imageUri.hasScheme ||
+        imageUri.host.isEmpty ||
+        (imageUri.scheme != 'http' && imageUri.scheme != 'https') ||
+        !_hasSameOrigin(imageUri, apiUri)) {
+      throw const AuthFailure(
+        'URL gambar berada di origin yang tidak diizinkan.',
+      );
+    }
+
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final request = http.Request('GET', imageUri)
+      ..followRedirects = false
+      ..headers.addAll({'Accept': 'image/*', 'Authorization': 'Bearer $token'});
+
+    try {
+      final response = await _client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) {
+        throw const AuthFailure('Gambar barang tidak dapat dimuat.');
+      }
+
+      return response.bodyBytes;
+    } on TimeoutException {
+      throw const AuthFailure('Pemuatan gambar terlalu lama. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthFailure('Gambar barang tidak dapat dimuat.');
+    }
+  }
+
+  static bool _hasSameOrigin(Uri first, Uri second) {
+    return first.scheme.toLowerCase() == second.scheme.toLowerCase() &&
+        first.host.toLowerCase() == second.host.toLowerCase() &&
+        _effectivePort(first) == _effectivePort(second);
+  }
+
+  static int? _effectivePort(Uri uri) {
+    if (uri.hasPort) return uri.port;
+    return switch (uri.scheme.toLowerCase()) {
+      'http' => 80,
+      'https' => 443,
+      _ => null,
+    };
   }
 
   Future<void> logout() async {

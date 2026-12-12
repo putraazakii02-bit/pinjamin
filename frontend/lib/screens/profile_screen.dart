@@ -9,10 +9,12 @@ class ProfileScreen extends StatelessWidget {
   const ProfileScreen({
     super.key,
     required this.user,
+    required this.onBack,
     required this.onLogout,
   });
 
   final AuthenticatedUser user;
+  final VoidCallback onBack;
   final Future<void> Function() onLogout;
 
   @override
@@ -30,6 +32,18 @@ class ProfileScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        key: const Key('profile.back'),
+                        onPressed: onBack,
+                        icon: const Icon(Icons.arrow_back_rounded),
+                        label: const Text('Kembali ke katalog'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: PinjaminColors.deepInk,
+                        ),
+                      ),
+                    ),
                     const CameraBookHero(height: 150),
                     Text(
                       'Profil berhasil dimuat',

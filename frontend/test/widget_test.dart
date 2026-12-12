@@ -16,7 +16,7 @@ import 'package:pinjamin/auth/auth_service.dart';
 import 'package:pinjamin/main.dart';
 
 void main() {
-  testWidgets('logs in and displays the profile returned by the API', (
+  testWidgets('logs in to the catalog and can open the profile', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(393, 852);
@@ -41,19 +41,33 @@ void main() {
           });
         }
 
-        return _jsonResponse({
-          'id': 9,
-          'name': 'Test User',
-          'email': 'test@example.test',
-          'student_profile': {
-            'user_id': 9,
-            'nim': 'NIM-WIDGET-09',
-            'university_name': 'Universitas Widget',
-            'study_program': 'Desain Produk',
-            'whatsapp_number': '081234567890',
-            'profile_photo_path': null,
-          },
-        });
+        if (request.url.path == '/api/user') {
+          expect(
+            request.headers['authorization'],
+            'Bearer synthetic-widget-token',
+          );
+          return _jsonResponse({
+            'id': 9,
+            'name': 'Test User',
+            'email': 'test@example.test',
+            'student_profile': {
+              'user_id': 9,
+              'nim': 'NIM-WIDGET-09',
+              'university_name': 'Universitas Widget',
+              'study_program': 'Desain Produk',
+              'whatsapp_number': '081234567890',
+              'profile_photo_path': null,
+            },
+          });
+        }
+
+        expect(request.method, 'GET');
+        expect(request.url.path, '/api/items');
+        expect(
+          request.headers['authorization'],
+          'Bearer synthetic-widget-token',
+        );
+        return _catalogResponse();
       }),
     );
     addTearDown(service.close);
@@ -76,10 +90,20 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
+    expect(find.text('Jelajahi barang'), findsOneWidget);
+    expect(find.text('Kamera Analog'), findsOneWidget);
+    expect(find.byKey(const Key('catalog.profile')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('catalog.profile')));
+    await tester.pump();
+
     expect(find.text('Profil berhasil dimuat'), findsOneWidget);
     expect(find.text('Test User'), findsOneWidget);
     expect(find.text('Universitas Widget'), findsOneWidget);
     expect(find.byKey(const Key('profile.logout')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('profile.back')));
+    await tester.pump();
+    expect(find.text('Jelajahi barang'), findsOneWidget);
   });
 
   testWidgets('creates an account and displays the returned profile', (
@@ -90,10 +114,12 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    final requestPaths = <String>[];
     final service = AuthService(
       baseUrl: 'http://localhost:8000/api',
       tokenStore: WidgetMemoryTokenStore(),
       client: MockClient((request) async {
+        requestPaths.add(request.url.path);
         if (request.url.path == '/api/auth/register') {
           expect(request.method, 'POST');
           expect(jsonDecode(request.body), {
@@ -126,24 +152,12 @@ void main() {
           }, statusCode: 201);
         }
 
-        expect(request.url.path, '/api/user');
+        expect(request.url.path, '/api/items');
         expect(
           request.headers['authorization'],
           'Bearer synthetic-registration-token',
         );
-        return _jsonResponse({
-          'id': 12,
-          'name': 'Synthetic Student',
-          'email': 'new-student@example.test',
-          'student_profile': {
-            'user_id': 12,
-            'nim': 'NIM-WIDGET-12',
-            'university_name': 'Universitas Widget',
-            'study_program': 'Desain Produk',
-            'whatsapp_number': '081234567890',
-            'profile_photo_path': null,
-          },
-        });
+        return _catalogResponse();
       }),
     );
     addTearDown(service.close);
@@ -200,9 +214,36 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
+    expect(find.text('Jelajahi barang'), findsOneWidget);
+    expect(find.text('Kamera Analog'), findsOneWidget);
+    expect(requestPaths, ['/api/auth/register', '/api/items']);
+
+    await tester.tap(find.byKey(const Key('catalog.profile')));
+    await tester.pump();
     expect(find.text('Profil berhasil dimuat'), findsOneWidget);
     expect(find.text('Synthetic Student'), findsOneWidget);
     expect(find.text('Universitas Widget'), findsOneWidget);
+  });
+}
+
+http.Response _catalogResponse() {
+  return _jsonResponse({
+    'data': [
+      {
+        'id': 27,
+        'owner_id': 8,
+        'category_id': 3,
+        'title': 'Kamera Analog',
+        'description': 'Kamera untuk kebutuhan fotografi.',
+        'daily_price': '25000.00',
+        'item_condition': 'like_new',
+        'condition_notes': null,
+        'listing_status': 'active',
+        'created_at': '2026-12-10T09:00:00.000000Z',
+        'updated_at': '2026-12-10T09:00:00.000000Z',
+        'images': <Object>[],
+      },
+    ],
   });
 }
 

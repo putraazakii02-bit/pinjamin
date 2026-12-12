@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../screens/catalog_screen.dart';
 import '../screens/login_screen.dart';
 import '../screens/profile_screen.dart';
 import 'auth_service.dart';
@@ -18,6 +19,7 @@ class _AuthFlowState extends State<AuthFlow> {
   String? _errorMessage;
   bool _isRestoring = true;
   bool _isSubmitting = false;
+  bool _showProfile = false;
 
   @override
   void initState() {
@@ -31,6 +33,7 @@ class _AuthFlowState extends State<AuthFlow> {
       if (!mounted) return;
       setState(() {
         _user = user;
+        _showProfile = false;
         _isRestoring = false;
       });
     } catch (error) {
@@ -56,6 +59,7 @@ class _AuthFlowState extends State<AuthFlow> {
       if (!mounted) return;
       setState(() {
         _user = user;
+        _showProfile = false;
         _isSubmitting = false;
       });
     } catch (error) {
@@ -80,6 +84,7 @@ class _AuthFlowState extends State<AuthFlow> {
       if (!mounted) return;
       setState(() {
         _user = user;
+        _showProfile = false;
         _isSubmitting = false;
       });
     } catch (error) {
@@ -103,8 +108,17 @@ class _AuthFlowState extends State<AuthFlow> {
     if (!mounted) return;
     setState(() {
       _user = null;
+      _showProfile = false;
       _errorMessage = errorMessage;
     });
+  }
+
+  void _openProfile() {
+    setState(() => _showProfile = true);
+  }
+
+  void _closeProfile() {
+    setState(() => _showProfile = false);
   }
 
   String _userFacingError(Object error) {
@@ -129,7 +143,18 @@ class _AuthFlowState extends State<AuthFlow> {
 
     final user = _user;
     if (user != null) {
-      return ProfileScreen(user: user, onLogout: _logout);
+      if (_showProfile) {
+        return ProfileScreen(
+          user: user,
+          onBack: _closeProfile,
+          onLogout: _logout,
+        );
+      }
+
+      return CatalogScreen(
+        authService: widget.authService,
+        onOpenProfile: _openProfile,
+      );
     }
 
     return LoginScreen(

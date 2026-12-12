@@ -143,6 +143,203 @@ void main() {
       },
     );
 
+    test(
+      'loads and parses catalog items with the stored bearer token',
+      () async {
+        final tokenStore = MemoryTokenStore()
+          ..value = 'synthetic-catalog-token';
+        final requests = <http.Request>[];
+        final service = AuthService(
+          baseUrl: 'http://localhost:8000/api',
+          tokenStore: tokenStore,
+          client: MockClient((request) async {
+            requests.add(request);
+            expect(request.method, 'GET');
+            expect(request.url.path, '/api/items');
+            expect(
+              request.headers['authorization'],
+              'Bearer synthetic-catalog-token',
+            );
+            return _jsonResponse({
+              'data': [
+                {
+                  'id': 27,
+                  'owner_id': 8,
+                  'category_id': 3,
+                  'title': 'Kamera Analog',
+                  'description': 'Kamera untuk kebutuhan fotografi.',
+                  'daily_price': '25000.00',
+                  'item_condition': 'like_new',
+                  'condition_notes': null,
+                  'listing_status': 'active',
+                  'created_at': '2026-12-10T09:00:00.000000Z',
+                  'updated_at': '2026-12-10T09:00:00.000000Z',
+                  'images': [
+                    {
+                      'id': 15,
+                      'url':
+                          'http://localhost:8000/api/items/27/images/15/file',
+                      'is_primary': true,
+                      'sort_order': 0,
+                    },
+                  ],
+                },
+              ],
+            });
+          }),
+        );
+        addTearDown(service.close);
+
+        final items = await service.loadItems();
+
+        expect(requests, hasLength(1));
+        expect(items, hasLength(1));
+        expect(items.single.id, '27');
+        expect(items.single.ownerId, '8');
+        expect(items.single.categoryId, '3');
+        expect(items.single.title, 'Kamera Analog');
+        expect(items.single.dailyPrice, '25000.00');
+        expect(items.single.itemCondition, 'like_new');
+        expect(items.single.conditionNotes, isNull);
+        expect(items.single.listingStatus, 'active');
+        expect(items.single.primaryImage?.id, '15');
+        expect(
+          items.single.primaryImage?.url,
+          'http://localhost:8000/api/items/27/images/15/file',
+        );
+      },
+    );
+
+    test(
+      'loads same-origin item image with bearer and without redirects',
+      () async {
+        final requests = <http.Request>[];
+        final service = AuthService(
+          baseUrl: 'https://api.pinjamin.test:8443/api',
+          tokenStore: MemoryTokenStore()..value = 'synthetic-image-token',
+          client: MockClient((request) async {
+            requests.add(request);
+            expect(request.url.origin, 'https://api.pinjamin.test:8443');
+            expect(
+              request.headers['authorization'],
+              'Bearer synthetic-image-token',
+            );
+            expect(request.followRedirects, isFalse);
+            return http.Response.bytes(
+              [137, 80, 78, 71],
+              200,
+              headers: const {'content-type': 'image/png'},
+            );
+          }),
+        );
+        addTearDown(service.close);
+
+        final bytes = await service.loadItemImage(
+          'https://api.pinjamin.test:8443/api/items/27/images/15/file',
+        );
+
+        expect(bytes, [137, 80, 78, 71]);
+        expect(requests, hasLength(1));
+      },
+    );
+
+    test(
+      'rejects image URL with a different scheme, host, or port before request',
+      () async {
+        var requestCount = 0;
+        final service = AuthService(
+          baseUrl: 'https://api.pinjamin.test:8443/api',
+          tokenStore: MemoryTokenStore()..value = 'synthetic-image-token',
+          client: MockClient((request) async {
+            requestCount++;
+            return http.Response.bytes([1], 200);
+          }),
+        );
+        addTearDown(service.close);
+
+        for (final imageUrl in [
+          'http://api.pinjamin.test:8443/api/items/27/images/15/file',
+          'https://other.pinjamin.test:8443/api/items/27/images/15/file',
+          'https://api.pinjamin.test:8444/api/items/27/images/15/file',
+        ]) {
+          await expectLater(
+            service.loadItemImage(imageUrl),
+            throwsA(isA<AuthFailure>()),
+          );
+        }
+
+        expect(requestCount, 0);
+      },
+    );
+
+    test(
+      'does not follow a same-origin image redirect to another origin',
+      () async {
+        final requests = <http.Request>[];
+        final service = AuthService(
+          baseUrl: 'https://api.pinjamin.test:8443/api',
+          tokenStore: MemoryTokenStore()..value = 'synthetic-image-token',
+          client: MockClient((request) async {
+            requests.add(request);
+            return http.Response(
+              '',
+              302,
+              headers: const {
+                'location': 'https://other.pinjamin.test/image.png',
+              },
+            );
+          }),
+        );
+        addTearDown(service.close);
+
+        await expectLater(
+          service.loadItemImage(
+            'https://api.pinjamin.test:8443/api/items/27/images/15/file',
+          ),
+          throwsA(isA<AuthFailure>()),
+        );
+
+        expect(requests, hasLength(1));
+        expect(requests.single.url.origin, 'https://api.pinjamin.test:8443');
+      },
+    );
+
+    test('returns an empty catalog when the API data list is empty', () async {
+      final service = AuthService(
+        tokenStore: MemoryTokenStore()..value = 'synthetic-catalog-token',
+        client: MockClient((_) async => _jsonResponse({'data': <Object>[]})),
+      );
+      addTearDown(service.close);
+
+      expect(await service.loadItems(), isEmpty);
+    });
+
+    test(
+      'maps catalog server errors without exposing response details',
+      () async {
+        final service = AuthService(
+          tokenStore: MemoryTokenStore()..value = 'synthetic-catalog-token',
+          client: MockClient(
+            (_) async => _jsonResponse({
+              'message': 'Sensitive backend detail.',
+            }, statusCode: 500),
+          ),
+        );
+        addTearDown(service.close);
+
+        await expectLater(
+          service.loadItems(),
+          throwsA(
+            isA<AuthFailure>().having(
+              (error) => error.message,
+              'message',
+              'Server sedang bermasalah. Coba lagi nanti.',
+            ),
+          ),
+        );
+      },
+    );
+
     test('does not store token for an invalid registration response', () async {
       final tokenStore = MemoryTokenStore();
       final requests = <http.Request>[];
