@@ -70,6 +70,13 @@ class StoreRentalRequestRequest extends FormRequest
                     'Durasi peminjaman minimal 24 jam penuh.'
                 );
             }
+
+            if ($start->isBefore(CarbonImmutable::now(config('app.timezone')))) {
+                $validator->errors()->add(
+                    'proposed_start_at',
+                    'Waktu mulai peminjaman tidak boleh sebelum waktu sekarang.'
+                );
+            }
         });
     }
 

@@ -277,6 +277,49 @@ class RentalRequestApiTest extends TestCase
         $this->assertInvalidPayload(['proposed_due_at' => 'not-a-date']);
     }
 
+    public function test_proposed_start_at_before_now_is_rejected(): void
+    {
+        $now = CarbonImmutable::parse('2035-05-10 09:00:00', config('app.timezone'));
+        $this->travelTo($now);
+        $borrower = $this->createUser();
+        $item = $this->createItem($this->createUser());
+        $start = $now->subSecond();
+        $payload = $this->validPayload();
+        $payload['proposed_start_at'] = $start->format('Y-m-d H:i:s');
+        $payload['proposed_due_at'] = $start->addHours(24)->format('Y-m-d H:i:s');
+
+        $this->postAs($borrower, $item, $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['proposed_start_at']);
+    }
+
+    public function test_proposed_start_at_equal_to_now_is_accepted(): void
+    {
+        $now = CarbonImmutable::parse('2035-05-10 09:00:00', config('app.timezone'));
+        $this->travelTo($now);
+        $borrower = $this->createUser();
+        $item = $this->createItem($this->createUser());
+        $payload = $this->validPayload();
+        $payload['proposed_start_at'] = $now->format('Y-m-d H:i:s');
+        $payload['proposed_due_at'] = $now->addHours(24)->format('Y-m-d H:i:s');
+
+        $this->postAs($borrower, $item, $payload)->assertCreated();
+    }
+
+    public function test_proposed_start_at_in_future_is_accepted(): void
+    {
+        $now = CarbonImmutable::parse('2035-05-10 09:00:00', config('app.timezone'));
+        $this->travelTo($now);
+        $borrower = $this->createUser();
+        $item = $this->createItem($this->createUser());
+        $start = $now->addMinute();
+        $payload = $this->validPayload();
+        $payload['proposed_start_at'] = $start->format('Y-m-d H:i:s');
+        $payload['proposed_due_at'] = $start->addHours(24)->format('Y-m-d H:i:s');
+
+        $this->postAs($borrower, $item, $payload)->assertCreated();
+    }
+
     public function test_due_time_before_start_time_is_rejected(): void
     {
         $payload = $this->validPayload();
