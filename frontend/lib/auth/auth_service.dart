@@ -404,6 +404,33 @@ class AuthService {
     return List.unmodifiable(items);
   }
 
+  Future<CatalogItem> loadItemDetail(String itemId) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'GET',
+      '/items/${Uri.encodeComponent(itemId)}',
+      token: token,
+    );
+    if (response.statusCode == 404) {
+      throw const AuthFailure('Detail barang tidak dapat ditampilkan.');
+    }
+    if (response.statusCode != 200) {
+      throw _failureForStatus(response.statusCode);
+    }
+
+    final payload = _decodeObject(response.body);
+    final rawItem = payload['data'];
+    if (rawItem is! Map<String, dynamic>) {
+      throw const AuthFailure('Data detail barang dari server tidak valid.');
+    }
+
+    return CatalogItem.fromApiJson(rawItem);
+  }
+
   Future<Uint8List> loadItemImage(String imageUrl) async {
     final imageUri = Uri.tryParse(imageUrl);
     final apiUri = Uri.parse(_baseUrl);

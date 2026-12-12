@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../screens/catalog_screen.dart';
+import '../screens/item_detail_screen.dart';
 import '../screens/login_screen.dart';
 import '../screens/profile_screen.dart';
 import 'auth_service.dart';
@@ -20,6 +21,7 @@ class _AuthFlowState extends State<AuthFlow> {
   bool _isRestoring = true;
   bool _isSubmitting = false;
   bool _showProfile = false;
+  String? _selectedItemId;
 
   @override
   void initState() {
@@ -34,6 +36,7 @@ class _AuthFlowState extends State<AuthFlow> {
       setState(() {
         _user = user;
         _showProfile = false;
+        _selectedItemId = null;
         _isRestoring = false;
       });
     } catch (error) {
@@ -60,6 +63,7 @@ class _AuthFlowState extends State<AuthFlow> {
       setState(() {
         _user = user;
         _showProfile = false;
+        _selectedItemId = null;
         _isSubmitting = false;
       });
     } catch (error) {
@@ -85,6 +89,7 @@ class _AuthFlowState extends State<AuthFlow> {
       setState(() {
         _user = user;
         _showProfile = false;
+        _selectedItemId = null;
         _isSubmitting = false;
       });
     } catch (error) {
@@ -109,16 +114,34 @@ class _AuthFlowState extends State<AuthFlow> {
     setState(() {
       _user = null;
       _showProfile = false;
+      _selectedItemId = null;
       _errorMessage = errorMessage;
     });
   }
 
   void _openProfile() {
-    setState(() => _showProfile = true);
+    setState(() {
+      _showProfile = true;
+      _selectedItemId = null;
+    });
   }
 
   void _closeProfile() {
-    setState(() => _showProfile = false);
+    setState(() {
+      _showProfile = false;
+      _selectedItemId = null;
+    });
+  }
+
+  void _openItem(String itemId) {
+    setState(() {
+      _showProfile = false;
+      _selectedItemId = itemId;
+    });
+  }
+
+  void _closeItem() {
+    setState(() => _selectedItemId = null);
   }
 
   String _userFacingError(Object error) {
@@ -151,9 +174,19 @@ class _AuthFlowState extends State<AuthFlow> {
         );
       }
 
+      final selectedItemId = _selectedItemId;
+      if (selectedItemId != null) {
+        return ItemDetailScreen(
+          itemId: selectedItemId,
+          authService: widget.authService,
+          onBack: _closeItem,
+        );
+      }
+
       return CatalogScreen(
         authService: widget.authService,
         onOpenProfile: _openProfile,
+        onOpenItem: _openItem,
       );
     }
 

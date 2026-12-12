@@ -84,7 +84,11 @@ void main() {
 
 Widget _catalogApp(AuthService service) {
   return MaterialApp(
-    home: CatalogScreen(authService: service, onOpenProfile: () {}),
+    home: CatalogScreen(
+      authService: service,
+      onOpenProfile: () {},
+      onOpenItem: (_) {},
+    ),
   );
 }
 

@@ -210,6 +210,100 @@ void main() {
       },
     );
 
+    test('loads and parses item detail with the stored bearer token', () async {
+      final tokenStore = MemoryTokenStore()..value = 'synthetic-detail-token';
+      final requests = <http.Request>[];
+      final service = AuthService(
+        baseUrl: 'http://localhost:8000/api',
+        tokenStore: tokenStore,
+        client: MockClient((request) async {
+          requests.add(request);
+          expect(request.method, 'GET');
+          expect(request.url.path, '/api/items/27');
+          expect(
+            request.headers['authorization'],
+            'Bearer synthetic-detail-token',
+          );
+          return _jsonResponse({
+            'data': {
+              'id': 27,
+              'owner_id': 8,
+              'category_id': 3,
+              'title': 'Kamera Analog',
+              'description': 'Kamera untuk kebutuhan fotografi.',
+              'daily_price': '25000.00',
+              'item_condition': 'like_new',
+              'condition_notes': 'Lensa bersih.',
+              'listing_status': 'active',
+              'created_at': '2026-12-10T09:00:00.000000Z',
+              'updated_at': '2026-12-10T09:00:00.000000Z',
+              'images': [
+                {
+                  'id': 15,
+                  'url': 'http://localhost:8000/api/items/27/images/15/file',
+                  'is_primary': true,
+                  'sort_order': 0,
+                },
+              ],
+            },
+          });
+        }),
+      );
+      addTearDown(service.close);
+
+      final item = await service.loadItemDetail('27');
+
+      expect(requests, hasLength(1));
+      expect(item.id, '27');
+      expect(item.ownerId, '8');
+      expect(item.categoryId, '3');
+      expect(item.title, 'Kamera Analog');
+      expect(item.description, 'Kamera untuk kebutuhan fotografi.');
+      expect(item.dailyPrice, '25000.00');
+      expect(item.itemCondition, 'like_new');
+      expect(item.conditionNotes, 'Lensa bersih.');
+      expect(item.listingStatus, 'active');
+      expect(item.createdAt, '2026-12-10T09:00:00.000000Z');
+      expect(item.updatedAt, '2026-12-10T09:00:00.000000Z');
+      expect(item.images, hasLength(1));
+      expect(item.images.single.id, '15');
+      expect(
+        item.images.single.url,
+        'http://localhost:8000/api/items/27/images/15/file',
+      );
+      expect(item.images.single.isPrimary, isTrue);
+      expect(item.images.single.sortOrder, 0);
+    });
+
+    test('maps item detail 404 without inventing its cause', () async {
+      final service = AuthService(
+        tokenStore: MemoryTokenStore()..value = 'synthetic-detail-token',
+        client: MockClient(
+          (_) async => _jsonResponse({
+            'message': 'Sensitive resource detail.',
+          }, statusCode: 404),
+        ),
+      );
+      addTearDown(service.close);
+
+      await expectLater(
+        service.loadItemDetail('27'),
+        throwsA(
+          isA<AuthFailure>()
+              .having(
+                (error) => error.message,
+                'message',
+                'Detail barang tidak dapat ditampilkan.',
+              )
+              .having(
+                (error) => error.message,
+                'message',
+                isNot(contains('Sensitive resource detail')),
+              ),
+        ),
+      );
+    });
+
     test(
       'loads same-origin item image with bearer and without redirects',
       () async {

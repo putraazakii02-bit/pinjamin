@@ -61,13 +61,25 @@ void main() {
           });
         }
 
-        expect(request.method, 'GET');
-        expect(request.url.path, '/api/items');
-        expect(
-          request.headers['authorization'],
-          'Bearer synthetic-widget-token',
-        );
-        return _catalogResponse();
+        if (request.url.path == '/api/items/27') {
+          expect(request.method, 'GET');
+          expect(
+            request.headers['authorization'],
+            'Bearer synthetic-widget-token',
+          );
+          return _itemDetailResponse();
+        }
+
+        if (request.url.path == '/api/items') {
+          expect(request.method, 'GET');
+          expect(
+            request.headers['authorization'],
+            'Bearer synthetic-widget-token',
+          );
+          return _catalogResponse();
+        }
+
+        fail('Unexpected request: ${request.method} ${request.url.path}');
       }),
     );
     addTearDown(service.close);
@@ -93,6 +105,23 @@ void main() {
     expect(find.text('Jelajahi barang'), findsOneWidget);
     expect(find.text('Kamera Analog'), findsOneWidget);
     expect(find.byKey(const Key('catalog.profile')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('catalog.item.27.open')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('itemDetail.title')), findsOneWidget);
+    expect(find.text('Kamera Analog'), findsOneWidget);
+    expect(find.text('Lensa bersih.'), findsOneWidget);
+    expect(find.text('Test User'), findsNothing);
+    expect(find.byKey(const Key('catalog.profile')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('itemDetail.back')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Jelajahi barang'), findsOneWidget);
+    expect(find.text('Kamera Analog'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('catalog.profile')));
     await tester.pump();
@@ -244,6 +273,25 @@ http.Response _catalogResponse() {
         'images': <Object>[],
       },
     ],
+  });
+}
+
+http.Response _itemDetailResponse() {
+  return _jsonResponse({
+    'data': {
+      'id': 27,
+      'owner_id': 8,
+      'category_id': 3,
+      'title': 'Kamera Analog',
+      'description': 'Kamera untuk kebutuhan fotografi.',
+      'daily_price': '25000.00',
+      'item_condition': 'like_new',
+      'condition_notes': 'Lensa bersih.',
+      'listing_status': 'active',
+      'created_at': '2026-12-10T09:00:00.000000Z',
+      'updated_at': '2026-12-10T09:00:00.000000Z',
+      'images': <Object>[],
+    },
   });
 }
 

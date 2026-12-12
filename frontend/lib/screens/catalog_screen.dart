@@ -11,10 +11,12 @@ class CatalogScreen extends StatefulWidget {
     super.key,
     required this.authService,
     required this.onOpenProfile,
+    required this.onOpenItem,
   });
 
   final AuthService authService;
   final VoidCallback onOpenProfile;
+  final ValueChanged<String> onOpenItem;
 
   @override
   State<CatalogScreen> createState() => _CatalogScreenState();
@@ -99,6 +101,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       item: _items[index],
                       authService: widget.authService,
                       index: index,
+                      onTap: () => widget.onOpenItem(_items[index].id),
                     ),
                     separatorBuilder: (context, index) =>
                         const SizedBox(height: 15),
@@ -229,11 +232,13 @@ class _CatalogItemCard extends StatelessWidget {
     required this.item,
     required this.authService,
     required this.index,
+    required this.onTap,
   });
 
   final CatalogItem item;
   final AuthService authService;
   final int index;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -258,82 +263,87 @@ class _CatalogItemCard extends StatelessWidget {
         surfaceTintColor: Colors.transparent,
         shadowColor: PinjaminColors.deepInk.withValues(alpha: 0.13),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(23)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              height: 190,
-              child: image == null
-                  ? const _ItemImagePlaceholder()
-                  : _AuthenticatedItemImage(
-                      authService: authService,
-                      image: image,
-                    ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(17, 15, 17, 17),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          item.title,
-                          key: Key('catalog.item.${item.id}.title'),
-                          style: Theme.of(context).textTheme.titleLarge
+        child: InkWell(
+          key: Key('catalog.item.${item.id}.open'),
+          onTap: onTap,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: 190,
+                child: image == null
+                    ? const _ItemImagePlaceholder()
+                    : _AuthenticatedItemImage(
+                        authService: authService,
+                        image: image,
+                      ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(17, 15, 17, 17),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            item.title,
+                            key: Key('catalog.item.${item.id}.title'),
+                            style: Theme.of(context).textTheme.titleLarge
+                                ?.copyWith(
+                                  color: PinjaminColors.deepInk,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Rp ${item.dailyPrice} / hari',
+                          textAlign: TextAlign.end,
+                          style: Theme.of(context).textTheme.titleSmall
                               ?.copyWith(
                                 color: PinjaminColors.deepInk,
                                 fontWeight: FontWeight.w800,
                               ),
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      item.description,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 12),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: PinjaminColors.warmSunsetPeach.withValues(
+                          alpha: 0.34,
+                        ),
+                        borderRadius: BorderRadius.circular(20),
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Rp ${item.dailyPrice} / hari',
-                        textAlign: TextAlign.end,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          color: PinjaminColors.deepInk,
-                          fontWeight: FontWeight.w800,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 6,
+                        ),
+                        child: Text(
+                          item.itemCondition.replaceAll('_', ' '),
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(
+                                color: PinjaminColors.deepInk,
+                                fontWeight: FontWeight.w700,
+                              ),
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    item.description,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 12),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: PinjaminColors.warmSunsetPeach.withValues(
-                        alpha: 0.34,
-                      ),
-                      borderRadius: BorderRadius.circular(20),
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 6,
-                      ),
-                      child: Text(
-                        item.itemCondition.replaceAll('_', ' '),
-                        style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(
-                              color: PinjaminColors.deepInk,
-                              fontWeight: FontWeight.w700,
-                            ),
-                      ),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
