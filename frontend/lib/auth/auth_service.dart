@@ -488,7 +488,9 @@ class RentalNegotiationDetails {
         dueAt is! String ||
         (message != null && message is! String) ||
         status is! String ||
-        (respondedBy != null && respondedBy is! int && respondedBy is! String) ||
+        (respondedBy != null &&
+            respondedBy is! int &&
+            respondedBy is! String) ||
         (respondedAt != null && respondedAt is! String)) {
       throw const AuthFailure('Data negosiasi dari server tidak valid.');
     }
@@ -503,9 +505,7 @@ class RentalNegotiationDetails {
       message: message as String?,
       status: status,
       respondedBy: respondedBy?.toString(),
-      respondedAt: respondedAt == null
-          ? null
-          : _parseApiDateTime(respondedAt),
+      respondedAt: respondedAt == null ? null : _parseApiDateTime(respondedAt),
     );
   }
 }
@@ -633,6 +633,156 @@ class RentalRequestDetails {
       owner: owner,
       borrower: borrower,
       negotiations: List.unmodifiable(negotiations),
+    );
+  }
+}
+
+class RentalTransactionDetails {
+  const RentalTransactionDetails({
+    required this.id,
+    required this.requestId,
+    required this.acceptedNegotiationId,
+    required this.itemId,
+    required this.ownerId,
+    required this.borrowerId,
+    required this.agreedDailyPrice,
+    required this.totalPrice,
+    required this.startAt,
+    required this.dueAt,
+    required this.ownerHandoverConfirmedAt,
+    required this.borrowerReceivedConfirmedAt,
+    required this.borrowerReturnedAt,
+    required this.ownerReturnReceivedAt,
+    required this.status,
+    required this.overdueAt,
+    required this.completedAt,
+    required this.item,
+    required this.owner,
+    required this.borrower,
+  });
+
+  final String id;
+  final String requestId;
+  final String acceptedNegotiationId;
+  final String itemId;
+  final String ownerId;
+  final String borrowerId;
+  final String agreedDailyPrice;
+  final String totalPrice;
+  final DateTime startAt;
+  final DateTime dueAt;
+  final DateTime? ownerHandoverConfirmedAt;
+  final DateTime? borrowerReceivedConfirmedAt;
+  final DateTime? borrowerReturnedAt;
+  final DateTime? ownerReturnReceivedAt;
+  final String status;
+  final DateTime? overdueAt;
+  final DateTime? completedAt;
+  final CatalogItem? item;
+  final RentalRequestParty? owner;
+  final RentalRequestParty? borrower;
+
+  factory RentalTransactionDetails.fromApiJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final requestId = json['request_id'];
+    final acceptedNegotiationId = json['accepted_negotiation_id'];
+    final itemId = json['item_id'];
+    final ownerId = json['owner_id'];
+    final borrowerId = json['borrower_id'];
+    final agreedDailyPrice = json['agreed_daily_price'];
+    final totalPrice = json['total_price'];
+    final startAt = json['start_at'];
+    final dueAt = json['due_at'];
+    final status = json['status'];
+    final rawItem = json['item'];
+    final rawOwner = json['owner'];
+    final rawBorrower = json['borrower'];
+
+    bool isId(Object? value) => value is int || value is String;
+    bool isOptionalDate(Object? value) => value == null || value is String;
+
+    if (!isId(id) ||
+        !isId(requestId) ||
+        !isId(acceptedNegotiationId) ||
+        !isId(itemId) ||
+        !isId(ownerId) ||
+        !isId(borrowerId) ||
+        (agreedDailyPrice is! String && agreedDailyPrice is! num) ||
+        (totalPrice is! String && totalPrice is! num) ||
+        startAt is! String ||
+        dueAt is! String ||
+        status is! String ||
+        !json.containsKey('owner_handover_confirmed_at') ||
+        !json.containsKey('borrower_received_confirmed_at') ||
+        !json.containsKey('borrower_returned_at') ||
+        !json.containsKey('owner_return_received_at') ||
+        !json.containsKey('overdue_at') ||
+        !json.containsKey('completed_at') ||
+        !json.containsKey('item') ||
+        !json.containsKey('owner') ||
+        !json.containsKey('borrower') ||
+        !isOptionalDate(json['owner_handover_confirmed_at']) ||
+        !isOptionalDate(json['borrower_received_confirmed_at']) ||
+        !isOptionalDate(json['borrower_returned_at']) ||
+        !isOptionalDate(json['owner_return_received_at']) ||
+        !isOptionalDate(json['overdue_at']) ||
+        !isOptionalDate(json['completed_at']) ||
+        (rawItem != null && rawItem is! Map<String, dynamic>) ||
+        (rawOwner != null && rawOwner is! Map<String, dynamic>) ||
+        (rawBorrower != null && rawBorrower is! Map<String, dynamic>)) {
+      throw const AuthFailure('Data transaksi dari server tidak valid.');
+    }
+
+    final item = rawItem == null
+        ? null
+        : CatalogItem.fromApiJson(rawItem as Map<String, dynamic>);
+    final owner = rawOwner == null
+        ? null
+        : RentalRequestParty.fromApiJson(rawOwner as Map<String, dynamic>);
+    final borrower = rawBorrower == null
+        ? null
+        : RentalRequestParty.fromApiJson(rawBorrower as Map<String, dynamic>);
+    final transactionId = id.toString();
+    final transactionItemId = itemId.toString();
+    final transactionOwnerId = ownerId.toString();
+    final transactionBorrowerId = borrowerId.toString();
+
+    if ((item != null && item.id != transactionItemId) ||
+        (owner != null && owner.id != transactionOwnerId) ||
+        (borrower != null && borrower.id != transactionBorrowerId)) {
+      throw const AuthFailure('Data transaksi dari server tidak valid.');
+    }
+
+    DateTime? parseOptionalDate(Object? value) =>
+        value == null ? null : _parseApiDateTime(value as String);
+
+    return RentalTransactionDetails(
+      id: transactionId,
+      requestId: requestId.toString(),
+      acceptedNegotiationId: acceptedNegotiationId.toString(),
+      itemId: transactionItemId,
+      ownerId: transactionOwnerId,
+      borrowerId: transactionBorrowerId,
+      agreedDailyPrice: agreedDailyPrice.toString(),
+      totalPrice: totalPrice.toString(),
+      startAt: _parseApiDateTime(startAt),
+      dueAt: _parseApiDateTime(dueAt),
+      ownerHandoverConfirmedAt: parseOptionalDate(
+        json['owner_handover_confirmed_at'],
+      ),
+      borrowerReceivedConfirmedAt: parseOptionalDate(
+        json['borrower_received_confirmed_at'],
+      ),
+      borrowerReturnedAt: parseOptionalDate(json['borrower_returned_at']),
+      ownerReturnReceivedAt: parseOptionalDate(
+        json['owner_return_received_at'],
+      ),
+      status: status,
+      overdueAt: parseOptionalDate(json['overdue_at']),
+      completedAt: parseOptionalDate(json['completed_at']),
+      item: item,
+      owner: owner,
+      borrower: borrower,
     );
   }
 }
@@ -787,6 +937,73 @@ class AuthService {
 
   Future<List<RentalRequestSummary>> loadIncomingRentalRequests() {
     return _loadRentalRequests('/incoming/rental-requests');
+  }
+
+  Future<List<RentalTransactionDetails>> loadMyRentalTransactions() {
+    return _loadRentalTransactions('/my/rental-transactions');
+  }
+
+  Future<List<RentalTransactionDetails>> loadIncomingRentalTransactions() {
+    return _loadRentalTransactions('/incoming/rental-transactions');
+  }
+
+  Future<RentalTransactionDetails> loadRentalTransactionDetails(
+    String transactionId,
+  ) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'GET',
+      '/rental-transactions/${Uri.encodeComponent(transactionId)}',
+      token: token,
+    );
+    if (response.statusCode != 200) {
+      throw _failureForStatus(response.statusCode);
+    }
+
+    final payload = _decodeObject(response.body);
+    final rawTransaction = payload['data'];
+    if (rawTransaction is! Map<String, dynamic>) {
+      throw const AuthFailure('Data detail transaksi dari server tidak valid.');
+    }
+
+    final transaction = RentalTransactionDetails.fromApiJson(rawTransaction);
+    if (transaction.id != transactionId) {
+      throw const AuthFailure('Data detail transaksi dari server tidak valid.');
+    }
+    return transaction;
+  }
+
+  Future<List<RentalTransactionDetails>> _loadRentalTransactions(
+    String path,
+  ) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send('GET', path, token: token);
+    if (response.statusCode != 200) {
+      throw _failureForStatus(response.statusCode);
+    }
+
+    final payload = _decodeObject(response.body);
+    final rawTransactions = payload['data'];
+    if (rawTransactions is! List) {
+      throw const AuthFailure('Data transaksi dari server tidak valid.');
+    }
+
+    final transactions = <RentalTransactionDetails>[];
+    for (final rawTransaction in rawTransactions) {
+      if (rawTransaction is! Map<String, dynamic>) {
+        throw const AuthFailure('Data transaksi dari server tidak valid.');
+      }
+      transactions.add(RentalTransactionDetails.fromApiJson(rawTransaction));
+    }
+    return List.unmodifiable(transactions);
   }
 
   Future<RentalRequestDetails> loadRentalRequestDetails(

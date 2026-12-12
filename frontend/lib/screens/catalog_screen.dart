@@ -13,12 +13,14 @@ class CatalogScreen extends StatefulWidget {
     required this.onOpenProfile,
     required this.onOpenItem,
     this.onOpenRentalRequests,
+    this.onOpenRentalTransactions,
   });
 
   final AuthService authService;
   final VoidCallback onOpenProfile;
   final ValueChanged<String> onOpenItem;
   final VoidCallback? onOpenRentalRequests;
+  final VoidCallback? onOpenRentalTransactions;
 
   @override
   State<CatalogScreen> createState() => _CatalogScreenState();
@@ -117,45 +119,79 @@ class _CatalogScreenState extends State<CatalogScreen> {
   }
 
   Widget _buildHeader(BuildContext context) {
-    return Row(
+    return Column(
       children: [
-        Expanded(
-          child: Text(
-            'PINJAM[in]',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: PinjaminColors.deepInk,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 2,
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'PINJAM[in]',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: PinjaminColors.deepInk,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 2,
+                ),
+              ),
             ),
-          ),
+            TextButton.icon(
+              key: const Key('catalog.profile'),
+              onPressed: widget.onOpenProfile,
+              icon: const Icon(Icons.person_outline_rounded, size: 19),
+              label: const Text('Profil'),
+              style: TextButton.styleFrom(
+                foregroundColor: PinjaminColors.deepInk,
+                backgroundColor: Colors.white.withValues(alpha: 0.72),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+          ],
         ),
-        if (widget.onOpenRentalRequests != null)
-          TextButton.icon(
-            key: const Key('catalog.rentalRequests'),
-            onPressed: widget.onOpenRentalRequests,
-            icon: const Icon(Icons.receipt_long_outlined, size: 18),
-            label: const Text('Pengajuan'),
-            style: TextButton.styleFrom(
-              foregroundColor: PinjaminColors.deepInk,
-              backgroundColor: Colors.white.withValues(alpha: 0.72),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+        if (widget.onOpenRentalRequests != null ||
+            widget.onOpenRentalTransactions != null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Wrap(
+                spacing: 8,
+                children: [
+                  if (widget.onOpenRentalRequests != null)
+                    TextButton.icon(
+                      key: const Key('catalog.rentalRequests'),
+                      onPressed: widget.onOpenRentalRequests,
+                      icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                      label: const Text('Pengajuan'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: PinjaminColors.deepInk,
+                        backgroundColor: Colors.white.withValues(alpha: 0.72),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
+                  if (widget.onOpenRentalTransactions != null)
+                    TextButton.icon(
+                      key: const Key('catalog.rentalTransactions'),
+                      onPressed: widget.onOpenRentalTransactions,
+                      icon: const Icon(Icons.receipt_long_rounded, size: 18),
+                      label: const Text('Transaksi'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: PinjaminColors.deepInk,
+                        backgroundColor: Colors.white.withValues(alpha: 0.72),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
-        TextButton.icon(
-          key: const Key('catalog.profile'),
-          onPressed: widget.onOpenProfile,
-          icon: const Icon(Icons.person_outline_rounded, size: 19),
-          label: const Text('Profil'),
-          style: TextButton.styleFrom(
-            foregroundColor: PinjaminColors.deepInk,
-            backgroundColor: Colors.white.withValues(alpha: 0.72),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-          ),
-        ),
       ],
     );
   }
