@@ -110,6 +110,62 @@ class RentalNegotiationResponseApiTest extends TestCase
         ], 'mysql');
     }
 
+    public function test_counter_offer_with_start_before_now_is_rejected(): void
+    {
+        $now = CarbonImmutable::parse('2035-05-10 09:00:00', config('app.timezone'));
+        $this->travelTo($now);
+        [$owner, $borrower, $item, $request, $negotiation] = $this->createPendingOffer();
+        $start = $now->subSecond();
+
+        $this->actingAsToken($owner)
+            ->patchJson(
+                $this->counterEndpoint($request, $negotiation),
+                $this->counterPayload(25.50, 24, $start)
+            )
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['proposed_start_at']);
+
+        $this->assertDatabaseHas('rental_requests', [
+            'id' => $request->id,
+            'status' => 'pending',
+        ], 'mysql');
+        $this->assertDatabaseHas('rental_negotiations', [
+            'id' => $negotiation->id,
+            'status' => 'pending',
+        ], 'mysql');
+    }
+
+    public function test_counter_offer_starting_exactly_now_is_accepted(): void
+    {
+        $now = CarbonImmutable::parse('2035-05-10 09:00:00', config('app.timezone'));
+        $this->travelTo($now);
+        [$owner, $borrower, $item, $request, $negotiation] = $this->createPendingOffer();
+
+        $this->actingAsToken($owner)
+            ->patchJson(
+                $this->counterEndpoint($request, $negotiation),
+                $this->counterPayload(25.50, 24, $now)
+            )
+            ->assertOk()
+            ->assertJsonPath('data.status', 'negotiating');
+    }
+
+    public function test_counter_offer_starting_in_future_is_accepted(): void
+    {
+        $now = CarbonImmutable::parse('2035-05-10 09:00:00', config('app.timezone'));
+        $this->travelTo($now);
+        [$owner, $borrower, $item, $request, $negotiation] = $this->createPendingOffer();
+        $start = $now->addMinute();
+
+        $this->actingAsToken($owner)
+            ->patchJson(
+                $this->counterEndpoint($request, $negotiation),
+                $this->counterPayload(25.50, 24, $start)
+            )
+            ->assertOk()
+            ->assertJsonPath('data.status', 'negotiating');
+    }
+
     public function test_borrower_can_accept_owner_counter_offer(): void
     {
         [$owner, $borrower, $item, $request, $negotiation] = $this->createPendingOffer();
@@ -406,6 +462,66 @@ class RentalNegotiationResponseApiTest extends TestCase
         $this->actingAsToken($owner)
             ->patchJson($this->counterEndpoint($request, $negotiation), $payload)
             ->assertUnprocessable();
+    }
+
+    public function test_accept_rejects_offer_with_start_before_now_without_changes(): void
+    {
+        $now = CarbonImmutable::parse('2035-05-10 09:00:00', config('app.timezone'));
+        $this->travelTo($now);
+        [$owner, $borrower, $item, $request, $negotiation] = $this->createPendingOffer();
+        $start = $now->subSecond();
+        $negotiation->proposed_start_at = $start;
+        $negotiation->proposed_due_at = $start->addHours(24);
+        $negotiation->save();
+
+        $this->actingAsToken($owner)
+            ->patchJson($this->acceptEndpoint($request, $negotiation))
+            ->assertConflict();
+
+        $this->assertDatabaseHas('rental_requests', [
+            'id' => $request->id,
+            'status' => 'pending',
+        ], 'mysql');
+        $this->assertDatabaseHas('rental_negotiations', [
+            'id' => $negotiation->id,
+            'status' => 'pending',
+            'responded_by' => null,
+            'responded_at' => null,
+        ], 'mysql');
+        $this->assertDatabaseMissing('rental_transactions', [
+            'request_id' => $request->id,
+        ], 'mysql');
+    }
+
+    public function test_accepts_offer_starting_exactly_now(): void
+    {
+        $now = CarbonImmutable::parse('2035-05-10 09:00:00', config('app.timezone'));
+        $this->travelTo($now);
+        [$owner, $borrower, $item, $request, $negotiation] = $this->createPendingOffer();
+        $negotiation->proposed_start_at = $now;
+        $negotiation->proposed_due_at = $now->addHours(24);
+        $negotiation->save();
+
+        $this->actingAsToken($owner)
+            ->patchJson($this->acceptEndpoint($request, $negotiation))
+            ->assertOk()
+            ->assertJsonPath('data.status', 'accepted');
+    }
+
+    public function test_accepts_offer_starting_in_future(): void
+    {
+        $now = CarbonImmutable::parse('2035-05-10 09:00:00', config('app.timezone'));
+        $this->travelTo($now);
+        [$owner, $borrower, $item, $request, $negotiation] = $this->createPendingOffer();
+        $start = $now->addMinute();
+        $negotiation->proposed_start_at = $start;
+        $negotiation->proposed_due_at = $start->addHours(24);
+        $negotiation->save();
+
+        $this->actingAsToken($owner)
+            ->patchJson($this->acceptEndpoint($request, $negotiation))
+            ->assertOk()
+            ->assertJsonPath('data.status', 'accepted');
     }
 
     public function test_duration_and_total_price_are_calculated_for_24_hours(): void
@@ -736,17 +852,21 @@ class RentalNegotiationResponseApiTest extends TestCase
         return $negotiation;
     }
 
-    private function counterPayload(float $dailyPrice, int $durationHours): array
+    private function counterPayload(
+        float $dailyPrice,
+        int $durationHours,
+        ?CarbonImmutable $startAt = null
+    ): array
     {
-        $start = CarbonImmutable::create(
-            2035,
-            5,
-            10,
-            9,
-            0,
-            0,
-            config('app.timezone')
-        );
+        $start = $startAt ?? CarbonImmutable::create(
+                2035,
+                5,
+                10,
+                9,
+                0,
+                0,
+                config('app.timezone')
+            );
 
         return [
             'proposed_daily_price' => number_format($dailyPrice, 2, '.', ''),

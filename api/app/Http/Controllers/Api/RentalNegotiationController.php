@@ -146,6 +146,17 @@ class RentalNegotiationController extends Controller
                 'Rental Request sudah memiliki Rental Transaction.'
             );
 
+            $timezone = config('app.timezone');
+            $start = CarbonImmutable::parse($pending->proposed_start_at, $timezone)
+                ->setTimezone($timezone);
+            $due = CarbonImmutable::parse($pending->proposed_due_at, $timezone)
+                ->setTimezone($timezone);
+            abort_if(
+                $start->isBefore(CarbonImmutable::now($timezone)),
+                409,
+                'Waktu mulai penawaran sudah lewat.'
+            );
+
             $acceptedAt = now();
             $pending->status = 'accepted';
             $pending->responded_by = $user->getAuthIdentifier();
@@ -155,9 +166,6 @@ class RentalNegotiationController extends Controller
             $lockedRequest->status = 'accepted';
             $lockedRequest->save();
 
-            $timezone = config('app.timezone');
-            $start = CarbonImmutable::parse($pending->proposed_start_at, $timezone);
-            $due = CarbonImmutable::parse($pending->proposed_due_at, $timezone);
             $durationMicroseconds = RentalPriceCalculator::durationMicroseconds($start, $due);
             abort_unless(
                 $durationMicroseconds >= RentalPriceCalculator::MICROSECONDS_PER_DAY,

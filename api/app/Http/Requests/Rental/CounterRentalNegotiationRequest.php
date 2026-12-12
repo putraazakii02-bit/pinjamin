@@ -54,6 +54,13 @@ class CounterRentalNegotiationRequest extends FormRequest
                 return;
             }
 
+            if ($start->isBefore(CarbonImmutable::now(config('app.timezone')))) {
+                $validator->errors()->add(
+                    'proposed_start_at',
+                    'Waktu mulai penawaran tidak boleh sebelum waktu sekarang.'
+                );
+            }
+
             $durationMicroseconds = RentalPriceCalculator::durationMicroseconds($start, $due);
 
             if ($durationMicroseconds <= 0) {
