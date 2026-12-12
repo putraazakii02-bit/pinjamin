@@ -277,6 +277,101 @@ class CatalogItem {
   }
 }
 
+class RentalNegotiationSummary {
+  const RentalNegotiationSummary({
+    required this.proposedDailyPrice,
+    required this.status,
+  });
+
+  final String proposedDailyPrice;
+  final String status;
+
+  factory RentalNegotiationSummary.fromApiJson(Map<String, dynamic> json) {
+    final price = json['proposed_daily_price'];
+    final status = json['status'];
+    if ((price is! String && price is! num) || status is! String) {
+      throw const AuthFailure('Data negosiasi dari server tidak valid.');
+    }
+
+    return RentalNegotiationSummary(
+      proposedDailyPrice: price.toString(),
+      status: status,
+    );
+  }
+}
+
+class RentalRequestSummary {
+  const RentalRequestSummary({
+    required this.id,
+    required this.itemTitle,
+    required this.ownerName,
+    required this.borrowerName,
+    required this.status,
+    required this.latestNegotiation,
+  });
+
+  final String id;
+  final String? itemTitle;
+  final String? ownerName;
+  final String? borrowerName;
+  final String status;
+  final RentalNegotiationSummary? latestNegotiation;
+
+  factory RentalRequestSummary.fromApiJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final status = json['status'];
+    final rawItem = json['item'];
+    final rawOwner = json['owner'];
+    final rawBorrower = json['borrower'];
+    final rawLatestNegotiation = json['latest_negotiation'];
+
+    if ((id is! int && id is! String) ||
+        status is! String ||
+        !json.containsKey('item') ||
+        !json.containsKey('owner') ||
+        !json.containsKey('borrower') ||
+        !json.containsKey('latest_negotiation') ||
+        (rawItem != null && rawItem is! Map<String, dynamic>) ||
+        (rawOwner != null && rawOwner is! Map<String, dynamic>) ||
+        (rawBorrower != null && rawBorrower is! Map<String, dynamic>) ||
+        (rawLatestNegotiation != null &&
+            rawLatestNegotiation is! Map<String, dynamic>)) {
+      throw const AuthFailure('Data pengajuan dari server tidak valid.');
+    }
+
+    final itemTitle = rawItem == null
+        ? null
+        : (rawItem as Map<String, dynamic>)['title'];
+    final ownerName = rawOwner == null
+        ? null
+        : (rawOwner as Map<String, dynamic>)['name'];
+    final borrowerName = rawBorrower == null
+        ? null
+        : (rawBorrower as Map<String, dynamic>)['name'];
+
+    if ((itemTitle != null && itemTitle is! String) ||
+        (ownerName != null && ownerName is! String) ||
+        (borrowerName != null && borrowerName is! String)) {
+      throw const AuthFailure('Data pengajuan dari server tidak valid.');
+    }
+
+    final latestNegotiation = rawLatestNegotiation == null
+        ? null
+        : RentalNegotiationSummary.fromApiJson(
+            rawLatestNegotiation as Map<String, dynamic>,
+          );
+
+    return RentalRequestSummary(
+      id: id.toString(),
+      itemTitle: itemTitle as String?,
+      ownerName: ownerName as String?,
+      borrowerName: borrowerName as String?,
+      status: status,
+      latestNegotiation: latestNegotiation,
+    );
+  }
+}
+
 class AuthService {
   AuthService({
     http.Client? client,
@@ -411,6 +506,42 @@ class AuthService {
     }
 
     return List.unmodifiable(items);
+  }
+
+  Future<List<RentalRequestSummary>> loadMyRentalRequests() {
+    return _loadRentalRequests('/my/rental-requests');
+  }
+
+  Future<List<RentalRequestSummary>> loadIncomingRentalRequests() {
+    return _loadRentalRequests('/incoming/rental-requests');
+  }
+
+  Future<List<RentalRequestSummary>> _loadRentalRequests(String path) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send('GET', path, token: token);
+    if (response.statusCode != 200) {
+      throw _failureForStatus(response.statusCode);
+    }
+
+    final payload = _decodeObject(response.body);
+    final rawRequests = payload['data'];
+    if (rawRequests is! List) {
+      throw const AuthFailure('Data pengajuan dari server tidak valid.');
+    }
+
+    final requests = <RentalRequestSummary>[];
+    for (final rawRequest in rawRequests) {
+      if (rawRequest is! Map<String, dynamic>) {
+        throw const AuthFailure('Data pengajuan dari server tidak valid.');
+      }
+      requests.add(RentalRequestSummary.fromApiJson(rawRequest));
+    }
+
+    return List.unmodifiable(requests);
   }
 
   Future<CatalogItem> loadItemDetail(String itemId) async {

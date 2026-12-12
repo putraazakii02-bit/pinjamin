@@ -12,11 +12,13 @@ class CatalogScreen extends StatefulWidget {
     required this.authService,
     required this.onOpenProfile,
     required this.onOpenItem,
+    this.onOpenRentalRequests,
   });
 
   final AuthService authService;
   final VoidCallback onOpenProfile;
   final ValueChanged<String> onOpenItem;
+  final VoidCallback? onOpenRentalRequests;
 
   @override
   State<CatalogScreen> createState() => _CatalogScreenState();
@@ -127,6 +129,20 @@ class _CatalogScreenState extends State<CatalogScreen> {
             ),
           ),
         ),
+        if (widget.onOpenRentalRequests != null)
+          TextButton.icon(
+            key: const Key('catalog.rentalRequests'),
+            onPressed: widget.onOpenRentalRequests,
+            icon: const Icon(Icons.receipt_long_outlined, size: 18),
+            label: const Text('Pengajuan'),
+            style: TextButton.styleFrom(
+              foregroundColor: PinjaminColors.deepInk,
+              backgroundColor: Colors.white.withValues(alpha: 0.72),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
         TextButton.icon(
           key: const Key('catalog.profile'),
           onPressed: widget.onOpenProfile,

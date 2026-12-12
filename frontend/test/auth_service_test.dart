@@ -277,6 +277,119 @@ void main() {
       expect(item.images.single.sortOrder, 0);
     });
 
+    test('loads both rental request listings with bearer auth and parses summaries', () async {
+      final tokenStore = MemoryTokenStore()
+        ..value = 'synthetic-rental-list-token';
+      final requests = <http.Request>[];
+      final service = AuthService(
+        baseUrl: 'http://localhost:8000/api',
+        tokenStore: tokenStore,
+        client: MockClient((request) async {
+          requests.add(request);
+          expect(request.method, 'GET');
+          expect(
+            request.headers['authorization'],
+            'Bearer synthetic-rental-list-token',
+          );
+          expect(
+            request.url.path,
+            anyOf('/api/my/rental-requests', '/api/incoming/rental-requests'),
+          );
+
+          final id = request.url.path == '/api/my/rental-requests' ? 64 : 65;
+          return _jsonResponse({
+            'data': [
+              {
+                'id': id,
+                'item_id': 27,
+                'borrower_id': 10,
+                'request_message': null,
+                'status': 'negotiating',
+                'cancelled_at': null,
+                'created_at': '2026-12-10T09:00:00.000000Z',
+                'item': {
+                  'id': 27,
+                  'owner_id': 8,
+                  'category_id': 3,
+                  'title': 'Tripod Foto',
+                  'description': 'Tripod sintetis untuk pengujian.',
+                  'daily_price': '25000.00',
+                  'item_condition': 'good',
+                  'condition_notes': null,
+                  'listing_status': 'active',
+                  'created_at': '2026-12-10T09:00:00.000000Z',
+                  'updated_at': '2026-12-10T09:00:00.000000Z',
+                },
+                'owner': {'id': 8, 'name': 'Synthetic Owner'},
+                'borrower': {'id': 10, 'name': 'Synthetic Borrower'},
+                'negotiations': [
+                  {
+                    'id': 76,
+                    'request_id': id,
+                    'proposer_id': 10,
+                    'proposed_daily_price': '23000.00',
+                    'proposed_start_at': '2026-12-15T09:00:00.000000Z',
+                    'proposed_due_at': '2026-12-16T09:00:00.000000Z',
+                    'message': null,
+                    'status': 'pending',
+                    'responded_by': null,
+                    'responded_at': null,
+                  },
+                ],
+                'latest_negotiation': {
+                  'id': 76,
+                  'request_id': id,
+                  'proposer_id': 10,
+                  'proposed_daily_price': '23000.00',
+                  'proposed_start_at': '2026-12-15T09:00:00.000000Z',
+                  'proposed_due_at': '2026-12-16T09:00:00.000000Z',
+                  'message': null,
+                  'status': 'pending',
+                  'responded_by': null,
+                  'responded_at': null,
+                },
+                'initial_negotiation': {
+                  'id': 76,
+                  'request_id': id,
+                  'proposer_id': 10,
+                  'proposed_daily_price': '23000.00',
+                  'proposed_start_at': '2026-12-15T09:00:00.000000Z',
+                  'proposed_due_at': '2026-12-16T09:00:00.000000Z',
+                  'message': null,
+                  'status': 'pending',
+                  'responded_by': null,
+                  'responded_at': null,
+                },
+                'transaction': null,
+              },
+            ],
+          });
+        }),
+      );
+      addTearDown(service.close);
+
+      final submitted = await service.loadMyRentalRequests();
+      final incoming = await service.loadIncomingRentalRequests();
+
+      expect(requests, hasLength(2));
+      expect(requests[0].url.path, '/api/my/rental-requests');
+      expect(requests[1].url.path, '/api/incoming/rental-requests');
+      for (final listing in [submitted, incoming]) {
+        expect(listing, hasLength(1));
+        expect(listing.single.itemTitle, 'Tripod Foto');
+        expect(listing.single.ownerName, 'Synthetic Owner');
+        expect(listing.single.borrowerName, 'Synthetic Borrower');
+        expect(listing.single.status, 'negotiating');
+        expect(
+          listing.single.latestNegotiation?.proposedDailyPrice,
+          '23000.00',
+        );
+        expect(listing.single.latestNegotiation?.status, 'pending');
+      }
+      expect(submitted.single.id, '64');
+      expect(incoming.single.id, '65');
+    });
+
     test(
       'submits rental requests with the bearer token and UTC instants',
       () async {

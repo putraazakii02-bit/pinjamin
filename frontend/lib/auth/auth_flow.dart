@@ -4,6 +4,7 @@ import '../screens/catalog_screen.dart';
 import '../screens/item_detail_screen.dart';
 import '../screens/login_screen.dart';
 import '../screens/profile_screen.dart';
+import '../screens/rental_requests_screen.dart';
 import 'auth_service.dart';
 
 class AuthFlow extends StatefulWidget {
@@ -21,6 +22,7 @@ class _AuthFlowState extends State<AuthFlow> {
   bool _isRestoring = true;
   bool _isSubmitting = false;
   bool _showProfile = false;
+  bool _showRentalRequests = false;
   String? _selectedItemId;
 
   @override
@@ -36,6 +38,7 @@ class _AuthFlowState extends State<AuthFlow> {
       setState(() {
         _user = user;
         _showProfile = false;
+        _showRentalRequests = false;
         _selectedItemId = null;
         _isRestoring = false;
       });
@@ -63,6 +66,7 @@ class _AuthFlowState extends State<AuthFlow> {
       setState(() {
         _user = user;
         _showProfile = false;
+        _showRentalRequests = false;
         _selectedItemId = null;
         _isSubmitting = false;
       });
@@ -89,6 +93,7 @@ class _AuthFlowState extends State<AuthFlow> {
       setState(() {
         _user = user;
         _showProfile = false;
+        _showRentalRequests = false;
         _selectedItemId = null;
         _isSubmitting = false;
       });
@@ -114,6 +119,7 @@ class _AuthFlowState extends State<AuthFlow> {
     setState(() {
       _user = null;
       _showProfile = false;
+      _showRentalRequests = false;
       _selectedItemId = null;
       _errorMessage = errorMessage;
     });
@@ -122,6 +128,7 @@ class _AuthFlowState extends State<AuthFlow> {
   void _openProfile() {
     setState(() {
       _showProfile = true;
+      _showRentalRequests = false;
       _selectedItemId = null;
     });
   }
@@ -129,6 +136,7 @@ class _AuthFlowState extends State<AuthFlow> {
   void _closeProfile() {
     setState(() {
       _showProfile = false;
+      _showRentalRequests = false;
       _selectedItemId = null;
     });
   }
@@ -136,8 +144,22 @@ class _AuthFlowState extends State<AuthFlow> {
   void _openItem(String itemId) {
     setState(() {
       _showProfile = false;
+      _showRentalRequests = false;
       _selectedItemId = itemId;
     });
+  }
+
+  void _openRentalRequests() {
+    if (_user?.role != 'student') return;
+    setState(() {
+      _showProfile = false;
+      _showRentalRequests = true;
+      _selectedItemId = null;
+    });
+  }
+
+  void _closeRentalRequests() {
+    setState(() => _showRentalRequests = false);
   }
 
   void _closeItem() {
@@ -174,6 +196,13 @@ class _AuthFlowState extends State<AuthFlow> {
         );
       }
 
+      if (_showRentalRequests && user.role == 'student') {
+        return RentalRequestsScreen(
+          authService: widget.authService,
+          onBack: _closeRentalRequests,
+        );
+      }
+
       final selectedItemId = _selectedItemId;
       if (selectedItemId != null) {
         return ItemDetailScreen(
@@ -188,6 +217,9 @@ class _AuthFlowState extends State<AuthFlow> {
         authService: widget.authService,
         onOpenProfile: _openProfile,
         onOpenItem: _openItem,
+        onOpenRentalRequests: user.role == 'student'
+            ? _openRentalRequests
+            : null,
       );
     }
 

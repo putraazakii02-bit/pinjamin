@@ -80,6 +80,24 @@ void main() {
           return _catalogResponse();
         }
 
+        if (request.url.path == '/api/my/rental-requests') {
+          expect(request.method, 'GET');
+          expect(
+            request.headers['authorization'],
+            'Bearer synthetic-widget-token',
+          );
+          return _rentalRequestsResponse(id: 64);
+        }
+
+        if (request.url.path == '/api/incoming/rental-requests') {
+          expect(request.method, 'GET');
+          expect(
+            request.headers['authorization'],
+            'Bearer synthetic-widget-token',
+          );
+          return _rentalRequestsResponse(id: 65);
+        }
+
         fail('Unexpected request: ${request.method} ${request.url.path}');
       }),
     );
@@ -134,6 +152,32 @@ void main() {
     await tester.tap(find.byKey(const Key('profile.back')));
     await tester.pump();
     expect(find.text('Jelajahi barang'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('catalog.rentalRequests')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('Pengajuan'), findsOneWidget);
+    expect(find.text('Tripod Foto'), findsOneWidget);
+    expect(find.text('Synthetic Owner'), findsOneWidget);
+    expect(
+      find.byKey(const Key('rentalRequests.request.64.status')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('rentalRequests.tab.incoming')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic Borrower'), findsOneWidget);
+    expect(
+      find.text('Negosiasi terakhir: Rp 23000.00 / hari · Menunggu respons'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('rentalRequests.back')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('Jelajahi barang'), findsOneWidget);
+    expect(find.byKey(const Key('catalog.rentalRequests')), findsOneWidget);
   });
 
   testWidgets('creates an account and displays the returned profile', (
@@ -293,6 +337,76 @@ http.Response _itemDetailResponse() {
       'updated_at': '2026-12-10T09:00:00.000000Z',
       'images': <Object>[],
     },
+  });
+}
+
+http.Response _rentalRequestsResponse({required int id}) {
+  return _jsonResponse({
+    'data': [
+      {
+        'id': id,
+        'item_id': 27,
+        'borrower_id': 10,
+        'request_message': null,
+        'status': 'pending',
+        'cancelled_at': null,
+        'created_at': '2026-12-10T09:00:00.000000Z',
+        'item': {
+          'id': 27,
+          'owner_id': 8,
+          'category_id': 3,
+          'title': 'Tripod Foto',
+          'description': 'Tripod sintetis untuk widget test.',
+          'daily_price': '25000.00',
+          'item_condition': 'good',
+          'condition_notes': null,
+          'listing_status': 'active',
+          'created_at': '2026-12-10T09:00:00.000000Z',
+          'updated_at': '2026-12-10T09:00:00.000000Z',
+        },
+        'owner': {'id': 8, 'name': 'Synthetic Owner'},
+        'borrower': {'id': 10, 'name': 'Synthetic Borrower'},
+        'negotiations': [
+          {
+            'id': 76,
+            'request_id': id,
+            'proposer_id': 10,
+            'proposed_daily_price': '23000.00',
+            'proposed_start_at': '2026-12-15T09:00:00.000000Z',
+            'proposed_due_at': '2026-12-16T09:00:00.000000Z',
+            'message': null,
+            'status': 'pending',
+            'responded_by': null,
+            'responded_at': null,
+          },
+        ],
+        'latest_negotiation': {
+          'id': 76,
+          'request_id': id,
+          'proposer_id': 10,
+          'proposed_daily_price': '23000.00',
+          'proposed_start_at': '2026-12-15T09:00:00.000000Z',
+          'proposed_due_at': '2026-12-16T09:00:00.000000Z',
+          'message': null,
+          'status': 'pending',
+          'responded_by': null,
+          'responded_at': null,
+        },
+        'initial_negotiation': {
+          'id': 76,
+          'request_id': id,
+          'proposer_id': 10,
+          'proposed_daily_price': '23000.00',
+          'proposed_start_at': '2026-12-15T09:00:00.000000Z',
+          'proposed_due_at': '2026-12-16T09:00:00.000000Z',
+          'message': null,
+          'status': 'pending',
+          'responded_by': null,
+          'responded_at': null,
+        },
+        'transaction': null,
+      },
+    ],
   });
 }
 
