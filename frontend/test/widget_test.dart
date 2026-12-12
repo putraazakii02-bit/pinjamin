@@ -50,6 +50,7 @@ void main() {
             'id': 9,
             'name': 'Test User',
             'email': 'test@example.test',
+            'role': 'student',
             'student_profile': {
               'user_id': 9,
               'nim': 'NIM-WIDGET-09',

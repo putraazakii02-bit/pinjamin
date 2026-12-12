@@ -84,23 +84,27 @@ class AuthenticatedUser {
     required this.id,
     required this.name,
     required this.email,
+    this.role,
     required this.studentProfile,
   });
 
   final String id;
   final String name;
   final String email;
+  final String? role;
   final Map<String, dynamic>? studentProfile;
 
   factory AuthenticatedUser.fromApiJson(Map<String, dynamic> json) {
     final id = json['id'];
     final name = json['name'];
     final email = json['email'];
+    final role = json['role'];
     final profile = json['student_profile'];
 
     if ((id is! int && id is! String) ||
         name is! String ||
         email is! String ||
+        (role != null && role is! String) ||
         !json.containsKey('student_profile') ||
         (profile != null && profile is! Map<String, dynamic>)) {
       throw const AuthFailure('Respons profil dari server tidak valid.');
@@ -110,6 +114,7 @@ class AuthenticatedUser {
       id: id.toString(),
       name: name,
       email: email,
+      role: role as String?,
       studentProfile: profile == null
           ? null
           : Map<String, dynamic>.from(profile),
@@ -142,7 +147,11 @@ class AuthenticatedUser {
       throw const AuthFailure('Respons pendaftaran dari server tidak valid.');
     }
 
-    return AuthenticatedUser.fromApiJson({...user, 'student_profile': profile});
+    return AuthenticatedUser.fromApiJson({
+      ...user,
+      'role': user['role'] ?? 'student',
+      'student_profile': profile,
+    });
   }
 }
 
@@ -431,6 +440,35 @@ class AuthService {
     return CatalogItem.fromApiJson(rawItem);
   }
 
+  Future<void> submitRentalRequest({
+    required String itemId,
+    required String proposedDailyPrice,
+    required DateTime proposedStartAt,
+    required DateTime proposedDueAt,
+    String? requestMessage,
+  }) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final message = requestMessage?.trim();
+    final response = await _send(
+      'POST',
+      '/items/${Uri.encodeComponent(itemId)}/rental-requests',
+      token: token,
+      body: {
+        'proposed_daily_price': proposedDailyPrice,
+        'proposed_start_at': proposedStartAt.toUtc().toIso8601String(),
+        'proposed_due_at': proposedDueAt.toUtc().toIso8601String(),
+        if (message != null && message.isNotEmpty) 'request_message': message,
+      },
+    );
+    if (response.statusCode != 201) {
+      throw _rentalRequestFailure(response);
+    }
+  }
+
   Future<Uint8List> loadItemImage(String imageUrl) async {
     final imageUri = Uri.tryParse(imageUrl);
     final apiUri = Uri.parse(_baseUrl);
@@ -570,6 +608,62 @@ class AuthService {
       >= 500 => const AuthFailure('Server sedang bermasalah. Coba lagi nanti.'),
       _ => const AuthFailure('Permintaan tidak dapat diproses. Coba lagi.'),
     };
+  }
+
+  AuthFailure _rentalRequestFailure(http.Response response) {
+    final payload = _tryDecodeObject(response.body);
+    final message = payload?['message'];
+    final responseMessage = message is String && message.trim().isNotEmpty
+        ? message
+        : null;
+
+    return switch (response.statusCode) {
+      401 => const AuthFailure('Sesi tidak valid. Silakan masuk kembali.'),
+      403 => AuthFailure(responseMessage ?? 'Pengajuan tidak diizinkan.'),
+      404 => const AuthFailure(
+        'Pengajuan tidak dapat diproses. Silakan coba lagi.',
+      ),
+      409 => AuthFailure(
+        responseMessage ?? 'Pengajuan bertentangan dengan permintaan yang ada.',
+      ),
+      422 => AuthFailure(
+        _firstValidationError(payload) ??
+            (responseMessage == 'The given data was invalid.'
+                ? null
+                : responseMessage) ??
+            'Periksa kembali data pengajuan.',
+      ),
+      _ => _failureForStatus(response.statusCode),
+    };
+  }
+
+  Map<String, dynamic>? _tryDecodeObject(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  String? _firstValidationError(Map<String, dynamic>? payload) {
+    final errors = payload?['errors'];
+    if (errors is! Map) return null;
+
+    for (final error in errors.values) {
+      if (error is String && error.trim().isNotEmpty) {
+        return error;
+      }
+      if (error is List) {
+        for (final message in error) {
+          if (message is String && message.trim().isNotEmpty) {
+            return message;
+          }
+        }
+      }
+    }
+
+    return null;
   }
 
   void close() {

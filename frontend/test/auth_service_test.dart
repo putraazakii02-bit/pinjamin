@@ -55,6 +55,7 @@ void main() {
         expect(user.id, '42');
         expect(user.name, 'Student');
         expect(user.email, 'student@example.test');
+        expect(user.role, 'student');
         expect(user.studentProfile?['nim'], 'NIM-TEST-42');
         expect(tokenStore.value, 'synthetic-bearer-token');
         expect(requests, hasLength(2));
@@ -122,6 +123,7 @@ void main() {
 
         expect(user.name, registration.name);
         expect(user.email, registration.email);
+        expect(user.role, 'student');
         expect(user.id, user.studentProfile?['user_id'].toString());
         expect(user.studentProfile?['nim'], registration.nim);
         expect(
@@ -274,6 +276,139 @@ void main() {
       expect(item.images.single.isPrimary, isTrue);
       expect(item.images.single.sortOrder, 0);
     });
+
+    test(
+      'submits rental requests with the bearer token and UTC instants',
+      () async {
+        final tokenStore = MemoryTokenStore()
+          ..value = 'synthetic-request-token';
+        final requests = <http.Request>[];
+        final service = AuthService(
+          baseUrl: 'http://localhost:8000/api',
+          tokenStore: tokenStore,
+          client: MockClient((request) async {
+            requests.add(request);
+            expect(request.method, 'POST');
+            expect(request.url.path, '/api/items/27/rental-requests');
+            expect(
+              request.headers['authorization'],
+              'Bearer synthetic-request-token',
+            );
+            return _jsonResponse({
+              'data': {'id': 64, 'status': 'pending'},
+            }, statusCode: 201);
+          }),
+        );
+        addTearDown(service.close);
+        final startAt = DateTime.utc(2035, 5, 10, 9);
+        final dueAt = startAt.add(const Duration(hours: 24));
+
+        await service.submitRentalRequest(
+          itemId: '27',
+          proposedDailyPrice: '42.75',
+          proposedStartAt: startAt,
+          proposedDueAt: dueAt,
+        );
+        await service.submitRentalRequest(
+          itemId: '27',
+          proposedDailyPrice: '42.75',
+          proposedStartAt: startAt,
+          proposedDueAt: dueAt,
+          requestMessage: '  Pesan sintetis  ',
+        );
+
+        expect(requests, hasLength(2));
+        final firstPayload =
+            jsonDecode(requests.first.body) as Map<String, dynamic>;
+        expect(firstPayload, {
+          'proposed_daily_price': '42.75',
+          'proposed_start_at': '2035-05-10T09:00:00.000Z',
+          'proposed_due_at': '2035-05-11T09:00:00.000Z',
+        });
+        expect(firstPayload, isNot(contains('request_message')));
+        expect(firstPayload, isNot(contains('borrower_id')));
+        expect(firstPayload, isNot(contains('proposer_id')));
+        expect(jsonDecode(requests.last.body), {
+          'proposed_daily_price': '42.75',
+          'proposed_start_at': '2035-05-10T09:00:00.000Z',
+          'proposed_due_at': '2035-05-11T09:00:00.000Z',
+          'request_message': 'Pesan sintetis',
+        });
+      },
+    );
+
+    test(
+      'maps rental request authorization, availability and validation errors',
+      () async {
+        final cases = [
+          (
+            status: 401,
+            body: {'message': 'Sensitive authentication detail.'},
+            expected: 'Sesi tidak valid. Silakan masuk kembali.',
+          ),
+          (
+            status: 403,
+            body: {
+              'message': 'Pemilik barang tidak dapat mengajukan permintaan.',
+            },
+            expected: 'Pemilik barang tidak dapat mengajukan permintaan.',
+          ),
+          (
+            status: 404,
+            body: {'message': 'Sensitive unavailable-item reason.'},
+            expected: 'Pengajuan tidak dapat diproses. Silakan coba lagi.',
+          ),
+          (
+            status: 409,
+            body: {
+              'message':
+                  'Anda masih memiliki permintaan aktif untuk barang ini.',
+            },
+            expected: 'Anda masih memiliki permintaan aktif untuk barang ini.',
+          ),
+          (
+            status: 422,
+            body: {
+              'message': 'The given data was invalid.',
+              'errors': {
+                'proposed_start_at': [
+                  'Waktu mulai peminjaman tidak boleh sebelum waktu sekarang.',
+                ],
+              },
+            },
+            expected:
+                'Waktu mulai peminjaman tidak boleh sebelum waktu sekarang.',
+          ),
+        ];
+
+        for (final testCase in cases) {
+          final service = AuthService(
+            tokenStore: MemoryTokenStore()..value = 'synthetic-request-token',
+            client: MockClient(
+              (_) async =>
+                  _jsonResponse(testCase.body, statusCode: testCase.status),
+            ),
+          );
+          addTearDown(service.close);
+
+          await expectLater(
+            service.submitRentalRequest(
+              itemId: '27',
+              proposedDailyPrice: '42.75',
+              proposedStartAt: DateTime.utc(2035, 5, 10, 9),
+              proposedDueAt: DateTime.utc(2035, 5, 11, 9),
+            ),
+            throwsA(
+              isA<AuthFailure>().having(
+                (error) => error.message,
+                'message',
+                testCase.expected,
+              ),
+            ),
+          );
+        }
+      },
+    );
 
     test('maps item detail 404 without inventing its cause', () async {
       final service = AuthService(

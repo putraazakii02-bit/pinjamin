@@ -178,6 +178,7 @@ class _AuthFlowState extends State<AuthFlow> {
       if (selectedItemId != null) {
         return ItemDetailScreen(
           itemId: selectedItemId,
+          user: user,
           authService: widget.authService,
           onBack: _closeItem,
         );
