@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Category;
 use App\Models\Conversation;
+use App\Models\InAppNotification;
 use App\Models\Item;
 use App\Models\RentalNegotiation;
 use App\Models\RentalRequest;
@@ -12,6 +13,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -94,6 +96,79 @@ class RentalRequestApiTest extends TestCase
             'id' => $response->json('data.id'),
             'status' => 'pending',
         ], 'mysql');
+    }
+
+    public function test_new_rental_request_creates_notification_for_item_owner(): void
+    {
+        $borrower = $this->createUser();
+        $owner = $this->createUser();
+        $item = $this->createItem($owner);
+
+        $response = $this->postAs($borrower, $item)->assertCreated();
+        $requestId = $response->json('data.id');
+
+        $notifications = InAppNotification::on('mysql')
+            ->where('user_id', $owner->id)
+            ->get();
+        $this->assertCount(1, $notifications);
+
+        $notification = $notifications->firstOrFail();
+        $this->assertSame('rental_request', $notification->type);
+        $this->assertSame('Permintaan sewa baru', $notification->title);
+        $this->assertSame(
+            $borrower->name.' mengajukan sewa untuk '.$item->title.'.',
+            $notification->body
+        );
+        $this->assertSame($requestId, $notification->data['rental_request_id']);
+        $this->assertSame($borrower->id, $notification->data['borrower']['id']);
+        $this->assertSame($borrower->name, $notification->data['borrower']['name']);
+        $this->assertSame($item->id, $notification->data['item']['id']);
+        $this->assertSame($item->title, $notification->data['item']['title']);
+    }
+
+    public function test_failed_rental_request_rolls_back_owner_notification(): void
+    {
+        $borrower = $this->createUser();
+        $owner = $this->createUser();
+        $item = $this->createItem($owner);
+        $eventName = 'eloquent.creating: '.Conversation::class;
+
+        Event::listen($eventName, static function (): void {
+            throw new RuntimeException('Simulated conversation creation failure.');
+        });
+
+        try {
+            $this->postAs($borrower, $item)->assertInternalServerError();
+        } finally {
+            Event::forget($eventName);
+        }
+
+        $this->assertDatabaseMissing('rental_requests', [
+            'item_id' => $item->id,
+            'borrower_id' => $borrower->id,
+        ], 'mysql');
+        $this->assertDatabaseMissing('notifications', [
+            'user_id' => $owner->id,
+            'type' => 'rental_request',
+        ], 'mysql');
+    }
+
+    public function test_new_request_notification_is_only_visible_to_its_recipient(): void
+    {
+        $borrower = $this->createUser();
+        $owner = $this->createUser();
+        $item = $this->createItem($owner);
+
+        $this->postAs($borrower, $item)->assertCreated();
+
+        $this->getNotificationsAs($owner)
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.type', 'rental_request');
+
+        $this->getNotificationsAs($borrower)
+            ->assertOk()
+            ->assertExactJson(['data' => []]);
     }
 
     public function test_new_rental_request_creates_one_active_conversation_without_messages(): void
@@ -544,10 +619,18 @@ class RentalRequestApiTest extends TestCase
     /**
      * @param array<string, mixed> $overrides
      */
-    private function postAs(User $user, Item $item, array $overrides = []): \Illuminate\Testing\TestResponse
+    private function postAs(User $user, Item $item, array $overrides = []): TestResponse
     {
         return $this->withToken($user->createToken('rental-request-test')->plainTextToken)
             ->postJson($this->endpoint($item), array_merge($this->validPayload(), $overrides));
+    }
+
+    private function getNotificationsAs(User $user): TestResponse
+    {
+        $this->app['auth']->forgetGuards();
+
+        return $this->withToken($user->createToken('rental-request-notifications-test')->plainTextToken)
+            ->getJson('/api/notifications');
     }
 
     /**

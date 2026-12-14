@@ -256,6 +256,23 @@ class RentalRequestController extends Controller
             $firstNegotiation->responded_at = null;
             $firstNegotiation->save();
 
+            $owner->inAppNotifications()->create([
+                'type' => 'rental_request',
+                'title' => 'Permintaan sewa baru',
+                'body' => $borrower->name.' mengajukan sewa untuk '.$lockedItem->title.'.',
+                'data' => [
+                    'rental_request_id' => $rentalRequest->getKey(),
+                    'borrower' => [
+                        'id' => $borrower->getKey(),
+                        'name' => $borrower->name,
+                    ],
+                    'item' => [
+                        'id' => $lockedItem->getKey(),
+                        'title' => $lockedItem->title,
+                    ],
+                ],
+            ]);
+
             $rentalRequest->conversation()->create([]);
 
             return $rentalRequest->load('negotiations');
