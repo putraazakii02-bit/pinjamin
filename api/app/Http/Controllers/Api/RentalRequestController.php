@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Events\ConversationMessageSent;
 use App\Http\Requests\Rental\StoreRentalRequestRequest;
 use App\Http\Resources\MessageResource;
 use App\Http\Resources\RentalRequestResource;
@@ -140,6 +141,8 @@ class RentalRequestController extends Controller
 
             return $message;
         });
+
+        ConversationMessageSent::dispatch($message);
 
         return (new MessageResource($message))
             ->response()
