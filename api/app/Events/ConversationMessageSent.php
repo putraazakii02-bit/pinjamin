@@ -23,7 +23,7 @@ class ConversationMessageSent implements ShouldBroadcast, ShouldDispatchAfterCom
     public function broadcastOn(): array
     {
         return [
-            new PrivateChannel('conversations.' . $this->message->conversation_id),
+            new PrivateChannel('rental-requests.' . $this->message->conversation->request_id),
         ];
     }
 

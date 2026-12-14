@@ -1,22 +1,26 @@
 <?php
 
-use App\Models\Conversation;
+use App\Models\RentalRequest;
 use App\Models\User;
 use Illuminate\Support\Facades\Broadcast;
 
-Broadcast::channel('conversations.{conversation}', function (
+Broadcast::channel('rental-requests.{rentalRequestId}', function (
     User $user,
-    Conversation $conversation
+    string $rentalRequestId
 ): bool {
     if ($user->account_status !== 'active' || $user->role !== 'student') {
         return false;
     }
 
-    $rentalRequest = $conversation->rentalRequest()
-        ->with('borrower')
-        ->first();
+    $rentalRequest = RentalRequest::query()
+        ->with(['borrower', 'conversation'])
+        ->find($rentalRequestId);
 
-    if (! $rentalRequest || $rentalRequest->borrower?->role !== 'student') {
+    if (
+        ! $rentalRequest
+        || ! $rentalRequest->conversation
+        || $rentalRequest->borrower?->role !== 'student'
+    ) {
         return false;
     }
 

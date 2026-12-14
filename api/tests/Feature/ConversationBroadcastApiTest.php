@@ -10,6 +10,7 @@ use App\Models\Message;
 use App\Models\RentalRequest;
 use App\Models\User;
 use Illuminate\Broadcasting\BroadcastEvent;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Database\DatabaseTransactionsManager;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\DB;
@@ -51,7 +52,7 @@ class ConversationBroadcastApiTest extends TestCase
             $fixture = $this->createConversationFixture();
 
             foreach ([$fixture['borrower'], $fixture['owner']] as $participant) {
-                $response = $this->authorizeChannelAs($participant, $fixture['conversation']);
+                $response = $this->authorizeChannelAs($participant, $fixture['rentalRequest']);
                 $this->assertSame(200, $response->status(), $response->getContent());
                 $response->assertJsonStructure(['auth']);
             }
@@ -65,8 +66,8 @@ class ConversationBroadcastApiTest extends TestCase
             $outsider = $this->createUser();
             $admin = $this->createUser('active', 'admin');
 
-            $this->authorizeChannelAs($outsider, $fixture['conversation'])->assertForbidden();
-            $this->authorizeChannelAs($admin, $fixture['conversation'])->assertForbidden();
+            $this->authorizeChannelAs($outsider, $fixture['rentalRequest'])->assertForbidden();
+            $this->authorizeChannelAs($admin, $fixture['rentalRequest'])->assertForbidden();
 
             foreach (['borrower', 'owner'] as $participantKey) {
                 foreach (['suspended', 'deactivated'] as $accountStatus) {
@@ -74,7 +75,7 @@ class ConversationBroadcastApiTest extends TestCase
                     $inactiveParticipant->account_status = $accountStatus;
                     $inactiveParticipant->save();
 
-                    $this->authorizeChannelAs($inactiveParticipant, $fixture['conversation'])
+                    $this->authorizeChannelAs($inactiveParticipant, $fixture['rentalRequest'])
                         ->assertForbidden();
 
                     $inactiveParticipant->account_status = 'active';
@@ -83,12 +84,19 @@ class ConversationBroadcastApiTest extends TestCase
             }
 
             $adminParty = $this->createConversationFixture('admin', 'student');
-            $this->authorizeChannelAs($adminParty['owner'], $adminParty['conversation'])
+            $this->authorizeChannelAs($adminParty['owner'], $adminParty['rentalRequest'])
                 ->assertForbidden();
 
             $adminOwner = $this->createConversationFixture('student', 'admin');
-            $this->authorizeChannelAs($adminOwner['borrower'], $adminOwner['conversation'])
+            $this->authorizeChannelAs($adminOwner['borrower'], $adminOwner['rentalRequest'])
                 ->assertForbidden();
+
+            $withoutConversation = $this->createConversationFixture();
+            $withoutConversation['conversation']->delete();
+            $this->authorizeChannelAs(
+                $withoutConversation['borrower'],
+                $withoutConversation['rentalRequest']
+            )->assertForbidden();
         });
     }
 
@@ -142,6 +150,9 @@ class ConversationBroadcastApiTest extends TestCase
                 BroadcastEvent::class,
                 fn (BroadcastEvent $broadcastEvent): bool => $broadcastEvent->event instanceof ConversationMessageSent
                     && $broadcastEvent->event->message->id === $messageId
+                    && $broadcastEvent->event->broadcastOn()[0] instanceof PrivateChannel
+                    && $broadcastEvent->event->broadcastOn()[0]->name ===
+                        'private-rental-requests.' . $fixture['rentalRequest']->id
             );
         } finally {
             while ($connection->transactionLevel() > 0) {
@@ -228,7 +239,10 @@ class ConversationBroadcastApiTest extends TestCase
         }
     }
 
-    private function authorizeChannelAs(User $user, Conversation $conversation): \Illuminate\Testing\TestResponse
+    private function authorizeChannelAs(
+        User $user,
+        RentalRequest $rentalRequest
+    ): \Illuminate\Testing\TestResponse
     {
         $this->app['auth']->forgetGuards();
 
@@ -236,7 +250,7 @@ class ConversationBroadcastApiTest extends TestCase
             $user->createToken('conversation-channel-test')->plainTextToken
         )->postJson('/broadcasting/auth', [
             'socket_id' => '1234.1234',
-            'channel_name' => 'private-conversations.' . $conversation->id,
+            'channel_name' => 'private-rental-requests.' . $rentalRequest->id,
         ]);
     }
 
