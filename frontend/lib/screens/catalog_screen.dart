@@ -12,6 +12,7 @@ class CatalogScreen extends StatefulWidget {
     required this.authService,
     required this.onOpenProfile,
     required this.onOpenItem,
+    this.onOpenNotifications,
     this.onOpenRentalRequests,
     this.onOpenRentalTransactions,
   });
@@ -19,6 +20,7 @@ class CatalogScreen extends StatefulWidget {
   final AuthService authService;
   final VoidCallback onOpenProfile;
   final ValueChanged<String> onOpenItem;
+  final VoidCallback? onOpenNotifications;
   final VoidCallback? onOpenRentalRequests;
   final VoidCallback? onOpenRentalTransactions;
 
@@ -149,7 +151,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
             ),
           ],
         ),
-        if (widget.onOpenRentalRequests != null ||
+        if (widget.onOpenNotifications != null ||
+            widget.onOpenRentalRequests != null ||
             widget.onOpenRentalTransactions != null)
           Align(
             alignment: Alignment.centerRight,
@@ -158,6 +161,24 @@ class _CatalogScreenState extends State<CatalogScreen> {
               child: Wrap(
                 spacing: 8,
                 children: [
+                  if (widget.onOpenNotifications != null)
+                    TextButton.icon(
+                      key: const Key('catalog.notifications'),
+                      onPressed: widget.onOpenNotifications,
+                      icon: const Icon(
+                        Icons.notifications_none_rounded,
+                        size: 18,
+                      ),
+                      label: const Text('Notifikasi'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: PinjaminColors.deepInk,
+                        backgroundColor: Colors.white.withValues(alpha: 0.72),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
                   if (widget.onOpenRentalRequests != null)
                     TextButton.icon(
                       key: const Key('catalog.rentalRequests'),

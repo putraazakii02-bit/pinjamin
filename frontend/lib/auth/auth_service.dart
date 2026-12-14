@@ -62,6 +62,54 @@ class ConversationMessage {
   }
 }
 
+class AppNotification {
+  const AppNotification({
+    required this.id,
+    required this.type,
+    required this.title,
+    required this.body,
+    required this.data,
+    required this.readAt,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String type;
+  final String title;
+  final String body;
+  final Map<String, dynamic>? data;
+  final DateTime? readAt;
+  final DateTime createdAt;
+
+  bool get isUnread => readAt == null;
+
+  factory AppNotification.fromApiJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final data = json['data'];
+    final readAt = json['read_at'];
+    final createdAt = json['created_at'];
+    if ((id is! int && id is! String) ||
+        json['type'] is! String ||
+        json['title'] is! String ||
+        json['body'] is! String ||
+        (data != null && data is! Map<String, dynamic>) ||
+        (readAt != null && readAt is! String) ||
+        createdAt is! String) {
+      throw const AuthFailure('Data notifikasi dari server tidak valid.');
+    }
+
+    return AppNotification(
+      id: id.toString(),
+      type: json['type'] as String,
+      title: json['title'] as String,
+      body: json['body'] as String,
+      data: data == null ? null : Map<String, dynamic>.from(data),
+      readAt: readAt == null ? null : _parseApiDateTime(readAt),
+      createdAt: _parseApiDateTime(createdAt),
+    );
+  }
+}
+
 abstract interface class SessionTokenStore {
   Future<String?> read();
 
@@ -1101,6 +1149,34 @@ class AuthService {
     }
 
     return List.unmodifiable(items);
+  }
+
+  Future<List<AppNotification>> loadNotifications() async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send('GET', '/notifications', token: token);
+    if (response.statusCode != 200) {
+      throw _failureForStatus(response.statusCode);
+    }
+
+    final payload = _decodeObject(response.body);
+    final rawNotifications = payload['data'];
+    if (rawNotifications is! List) {
+      throw const AuthFailure('Data notifikasi dari server tidak valid.');
+    }
+
+    final notifications = <AppNotification>[];
+    for (final rawNotification in rawNotifications) {
+      if (rawNotification is! Map<String, dynamic>) {
+        throw const AuthFailure('Data notifikasi dari server tidak valid.');
+      }
+      notifications.add(AppNotification.fromApiJson(rawNotification));
+    }
+
+    return List.unmodifiable(notifications);
   }
 
   Future<List<RentalRequestSummary>> loadMyRentalRequests() {
