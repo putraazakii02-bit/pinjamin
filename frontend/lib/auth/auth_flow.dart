@@ -288,6 +288,7 @@ class _AuthFlowState extends State<AuthFlow> {
         if (selectedTransactionId != null) {
           return RentalTransactionDetailScreen(
             transactionId: selectedTransactionId,
+            user: user,
             authService: widget.authService,
             onBack: _closeRentalTransaction,
           );

@@ -787,6 +787,112 @@ class RentalTransactionDetails {
   }
 }
 
+class RentalPayment {
+  const RentalPayment({
+    required this.id,
+    required this.transactionId,
+    required this.reportedBy,
+    required this.paymentMethod,
+    required this.paymentType,
+    required this.amount,
+    required this.paymentNote,
+    required this.paymentStatus,
+    required this.reportedAt,
+    required this.confirmedAt,
+    required this.rejectedAt,
+    required this.rejectionNote,
+    required this.hasProof,
+    required this.proofUrl,
+  });
+
+  final String id;
+  final String transactionId;
+  final String reportedBy;
+  final String paymentMethod;
+  final String paymentType;
+  final String amount;
+  final String? paymentNote;
+  final String paymentStatus;
+  final DateTime? reportedAt;
+  final DateTime? confirmedAt;
+  final DateTime? rejectedAt;
+  final String? rejectionNote;
+  final bool hasProof;
+  final String? proofUrl;
+
+  factory RentalPayment.fromApiJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final transactionId = json['transaction_id'];
+    final reportedBy = json['reported_by'];
+    final amount = json['amount'];
+    final paymentNote = json['payment_note'];
+    final rejectionNote = json['rejection_note'];
+    final proofUrl = json['proof_url'];
+    final reportedAt = json['reported_at'];
+    final confirmedAt = json['confirmed_at'];
+    final rejectedAt = json['rejected_at'];
+
+    bool isId(Object? value) => value is int || value is String;
+    bool isOptionalString(Object? value) => value == null || value is String;
+    bool isOptionalDate(Object? value) => value == null || value is String;
+
+    if (!isId(id) ||
+        !isId(transactionId) ||
+        !isId(reportedBy) ||
+        (amount is! String && amount is! num) ||
+        json['payment_method'] is! String ||
+        json['payment_type'] is! String ||
+        json['payment_status'] is! String ||
+        !isOptionalString(paymentNote) ||
+        !isOptionalString(rejectionNote) ||
+        !isOptionalString(proofUrl) ||
+        !isOptionalDate(reportedAt) ||
+        !isOptionalDate(confirmedAt) ||
+        !isOptionalDate(rejectedAt) ||
+        json['has_proof'] is! bool ||
+        (json['has_proof'] == true && proofUrl is! String)) {
+      throw const AuthFailure('Data pembayaran dari server tidak valid.');
+    }
+
+    return RentalPayment(
+      id: id.toString(),
+      transactionId: transactionId.toString(),
+      reportedBy: reportedBy.toString(),
+      paymentMethod: json['payment_method'] as String,
+      paymentType: json['payment_type'] as String,
+      amount: amount.toString(),
+      paymentNote: paymentNote as String?,
+      paymentStatus: json['payment_status'] as String,
+      reportedAt: reportedAt == null
+          ? null
+          : _parseApiDateTime(reportedAt as String),
+      confirmedAt: confirmedAt == null
+          ? null
+          : _parseApiDateTime(confirmedAt as String),
+      rejectedAt: rejectedAt == null
+          ? null
+          : _parseApiDateTime(rejectedAt as String),
+      rejectionNote: rejectionNote as String?,
+      hasProof: json['has_proof'] as bool,
+      proofUrl: proofUrl as String?,
+    );
+  }
+}
+
+class PaymentProofFile {
+  const PaymentProofFile({required this.name, required this.bytes});
+
+  final String name;
+  final Uint8List bytes;
+}
+
+class RentalPaymentProof {
+  const RentalPaymentProof({required this.bytes, required this.contentType});
+
+  final Uint8List bytes;
+  final String contentType;
+}
+
 DateTime _parseApiDateTime(String value) {
   try {
     return DateTime.parse(value);
@@ -975,6 +1081,261 @@ class AuthService {
       throw const AuthFailure('Data detail transaksi dari server tidak valid.');
     }
     return transaction;
+  }
+
+  Future<List<RentalPayment>> loadRentalFeePayments(
+    String transactionId,
+  ) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'GET',
+      '/rental-transactions/${Uri.encodeComponent(transactionId)}/payments',
+      token: token,
+    );
+    if (response.statusCode != 200) {
+      throw _paymentFailure(response);
+    }
+
+    final payload = _decodeObject(response.body);
+    final rawPayments = payload['data'];
+    if (rawPayments is! List) {
+      throw const AuthFailure('Data pembayaran dari server tidak valid.');
+    }
+
+    final payments = <RentalPayment>[];
+    for (final rawPayment in rawPayments) {
+      if (rawPayment is! Map<String, dynamic>) {
+        throw const AuthFailure('Data pembayaran dari server tidak valid.');
+      }
+      if (rawPayment['payment_type'] != 'rental_fee') continue;
+      final payment = RentalPayment.fromApiJson(rawPayment);
+      if (payment.transactionId != transactionId) {
+        throw const AuthFailure('Data pembayaran dari server tidak valid.');
+      }
+      payments.add(payment);
+    }
+    return List.unmodifiable(payments);
+  }
+
+  Future<RentalPayment> reportRentalFeePayment({
+    required String transactionId,
+    required String paymentMethod,
+    String? paymentNote,
+    PaymentProofFile? proof,
+  }) async {
+    if (!const {
+      'cash',
+      'bank_transfer',
+      'other_manual',
+    }.contains(paymentMethod)) {
+      throw const AuthFailure('Metode pembayaran tidak valid.');
+    }
+    if (paymentMethod != 'cash' && proof == null) {
+      throw const AuthFailure('Pilih bukti pembayaran terlebih dahulu.');
+    }
+    if (proof != null) {
+      final extension = proof.name.split('.').last.toLowerCase();
+      if (!const {'jpg', 'jpeg', 'png', 'pdf'}.contains(extension)) {
+        throw const AuthFailure('Format bukti harus JPG, JPEG, PNG, atau PDF.');
+      }
+      if (proof.bytes.length > 5 * 1024 * 1024) {
+        throw const AuthFailure('Ukuran bukti maksimal 5 MB.');
+      }
+    }
+
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final request =
+        http.MultipartRequest(
+            'POST',
+            Uri.parse(
+              '$_baseUrl/rental-transactions/'
+              '${Uri.encodeComponent(transactionId)}/payments',
+            ),
+          )
+          ..followRedirects = false
+          ..headers.addAll({
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $token',
+          })
+          ..fields['payment_method'] = paymentMethod;
+    final note = paymentNote?.trim();
+    if (note != null && note.isNotEmpty) {
+      request.fields['payment_note'] = note;
+    }
+    if (proof != null) {
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'proof',
+          proof.bytes,
+          filename: proof.name,
+        ),
+      );
+    }
+
+    final response = await _sendMultipart(request);
+    return _parsePaymentActionResponse(
+      response,
+      expectedStatus: 201,
+      transactionId: transactionId,
+    );
+  }
+
+  Future<RentalPayment> confirmRentalFeePayment({
+    required String transactionId,
+    required String paymentId,
+  }) async {
+    final response = await _sendPaymentAction(
+      transactionId: transactionId,
+      paymentId: paymentId,
+      action: 'confirm',
+    );
+    return _parsePaymentActionResponse(
+      response,
+      expectedStatus: 200,
+      transactionId: transactionId,
+    );
+  }
+
+  Future<RentalPayment> rejectRentalFeePayment({
+    required String transactionId,
+    required String paymentId,
+    String? rejectionNote,
+  }) async {
+    final note = rejectionNote?.trim();
+    final response = await _sendPaymentAction(
+      transactionId: transactionId,
+      paymentId: paymentId,
+      action: 'reject',
+      body: note == null || note.isEmpty ? null : {'rejection_note': note},
+    );
+    return _parsePaymentActionResponse(
+      response,
+      expectedStatus: 200,
+      transactionId: transactionId,
+    );
+  }
+
+  Future<RentalPaymentProof> loadRentalPaymentProof({
+    required String transactionId,
+    required RentalPayment payment,
+  }) async {
+    final proofUrl = payment.proofUrl;
+    final proofUri = proofUrl == null ? null : Uri.tryParse(proofUrl);
+    final apiUri = Uri.parse(_baseUrl);
+    if (payment.transactionId != transactionId ||
+        !payment.hasProof ||
+        proofUri == null ||
+        !proofUri.hasScheme ||
+        proofUri.host.isEmpty ||
+        proofUri.userInfo.isNotEmpty ||
+        (proofUri.scheme != 'http' && proofUri.scheme != 'https') ||
+        !_hasSameOrigin(proofUri, apiUri)) {
+      throw const AuthFailure(
+        'URL bukti pembayaran berada di origin yang tidak diizinkan.',
+      );
+    }
+
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final request = http.Request('GET', proofUri)
+      ..followRedirects = false
+      ..headers.addAll({
+        'Accept': 'image/*, application/pdf',
+        'Authorization': 'Bearer $token',
+      });
+    final response = await _sendStreamed(request);
+    if (response.statusCode != 200) {
+      throw _paymentFailure(response);
+    }
+
+    return RentalPaymentProof(
+      bytes: response.bodyBytes,
+      contentType: (response.headers['content-type'] ?? '')
+          .split(';')
+          .first
+          .trim()
+          .toLowerCase(),
+    );
+  }
+
+  Future<http.Response> _sendPaymentAction({
+    required String transactionId,
+    required String paymentId,
+    required String action,
+    Map<String, String>? body,
+  }) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+    return _send(
+      'PATCH',
+      '/rental-transactions/${Uri.encodeComponent(transactionId)}'
+          '/payments/${Uri.encodeComponent(paymentId)}/$action',
+      token: token,
+      body: body,
+    );
+  }
+
+  RentalPayment _parsePaymentActionResponse(
+    http.Response response, {
+    required int expectedStatus,
+    required String transactionId,
+  }) {
+    if (response.statusCode != expectedStatus) {
+      throw _paymentFailure(response);
+    }
+    final rawPayment = _decodeObject(response.body)['data'];
+    if (rawPayment is! Map<String, dynamic>) {
+      throw const AuthFailure('Data pembayaran dari server tidak valid.');
+    }
+    final payment = RentalPayment.fromApiJson(rawPayment);
+    if (payment.transactionId != transactionId ||
+        payment.paymentType != 'rental_fee') {
+      throw const AuthFailure('Data pembayaran dari server tidak valid.');
+    }
+    return payment;
+  }
+
+  Future<http.Response> _sendMultipart(http.MultipartRequest request) async {
+    try {
+      return await _client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthFailure('Koneksi ke server terlalu lama. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthFailure(
+        'Tidak dapat terhubung ke server. Periksa jaringan dan alamat API.',
+      );
+    }
+  }
+
+  Future<http.Response> _sendStreamed(http.Request request) async {
+    try {
+      return await _client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthFailure('Koneksi ke server terlalu lama. Coba lagi.');
+    } on http.ClientException {
+      throw const AuthFailure(
+        'Tidak dapat terhubung ke server. Periksa jaringan dan alamat API.',
+      );
+    }
   }
 
   Future<List<RentalTransactionDetails>> _loadRentalTransactions(
@@ -1350,6 +1711,33 @@ class AuthService {
                 ? null
                 : responseMessage) ??
             'Periksa kembali data pengajuan.',
+      ),
+      _ => _failureForStatus(response.statusCode),
+    };
+  }
+
+  AuthFailure _paymentFailure(http.Response response) {
+    final payload = _tryDecodeObject(response.body);
+    final message = payload?['message'];
+    final responseMessage = message is String && message.trim().isNotEmpty
+        ? message
+        : null;
+
+    return switch (response.statusCode) {
+      401 => const AuthFailure('Sesi tidak valid. Silakan masuk kembali.'),
+      403 => AuthFailure(responseMessage ?? 'Aksi pembayaran tidak diizinkan.'),
+      404 => const AuthFailure(
+        'Informasi pembayaran tidak dapat ditampilkan. Coba lagi.',
+      ),
+      409 => AuthFailure(
+        responseMessage ?? 'Status pembayaran telah berubah. Muat ulang data.',
+      ),
+      422 => AuthFailure(
+        _firstValidationError(payload) ??
+            (responseMessage == 'The given data was invalid.'
+                ? null
+                : responseMessage) ??
+            'Periksa kembali data pembayaran.',
       ),
       _ => _failureForStatus(response.statusCode),
     };

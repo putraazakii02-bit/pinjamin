@@ -149,6 +149,14 @@ void main() {
       baseUrl: 'http://localhost:8000/api',
       tokenStore: _MemoryTokenStore()..value = 'synthetic-detail-token',
       client: MockClient((request) async {
+        if (request.url.path == '/api/rental-transactions/72/payments') {
+          expect(request.method, 'GET');
+          expect(
+            request.headers['authorization'],
+            'Bearer synthetic-detail-token',
+          );
+          return _jsonResponse({'data': <Object>[]});
+        }
         expect(request.url.path, '/api/rental-transactions/72');
         requestCount++;
         if (requestCount == 1) return firstResponse.future;
@@ -161,6 +169,13 @@ void main() {
       MaterialApp(
         home: RentalTransactionDetailScreen(
           transactionId: '72',
+          user: const AuthenticatedUser(
+            id: '8',
+            name: 'Synthetic Owner',
+            email: 'owner@example.test',
+            role: 'student',
+            studentProfile: null,
+          ),
           authService: service,
           onBack: () {},
         ),
