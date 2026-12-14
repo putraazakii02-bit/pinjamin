@@ -15,6 +15,7 @@ class PaymentResource extends JsonResource
         return [
             'id' => $this->id,
             'transaction_id' => $this->transaction_id,
+            'extension_id' => $this->extension_id,
             'reported_by' => $this->reported_by,
             'payment_method' => $this->payment_method,
             'payment_type' => $this->payment_type,

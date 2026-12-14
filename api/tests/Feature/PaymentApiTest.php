@@ -59,7 +59,7 @@ class PaymentApiTest extends TestCase
         Storage::fake('local');
         [$owner, $borrower, $item, $request, $transaction] = $this->createPaymentFixture();
 
-        $this->actingAsToken($borrower)
+        $response = $this->actingAsToken($borrower)
             ->postJson($this->paymentsEndpoint($transaction), [
                 'payment_method' => 'cash',
                 'payment_note' => 'Cash paid.',
@@ -69,6 +69,8 @@ class PaymentApiTest extends TestCase
             ->assertJsonPath('data.payment_type', 'rental_fee')
             ->assertJsonPath('data.amount', '25.50');
 
+        $this->assertArrayHasKey('extension_id', $response->json('data'));
+        $this->assertNull($response->json('data.extension_id'));
         $this->assertDatabaseHas('payments', [
             'transaction_id' => $transaction->id,
             'reported_by' => $borrower->id,
@@ -613,9 +615,13 @@ class PaymentApiTest extends TestCase
             ->patchJson($this->paymentEndpoint($transaction, $payment, 'confirm'))
             ->assertOk();
 
-        $this->actingAsToken($borrower)
+        $response = $this->actingAsToken($borrower)
             ->getJson($this->paymentsEndpoint($transaction))
-            ->assertOk()
+            ->assertOk();
+
+        $this->assertArrayHasKey('extension_id', $response->json('data.0'));
+        $this->assertNull($response->json('data.0.extension_id'));
+        $response
             ->assertJsonPath('data.0.payment_status', 'confirmed')
             ->assertJsonPath('data.0.confirmed_by', $owner->id)
             ->assertJsonFragment(['rejected_by' => null]);

@@ -51,6 +51,8 @@ class RentalExtensionPaymentApiTest extends TestCase
             ->assertJsonPath('data.reported_by', $borrower->id)
             ->assertJsonPath('data.transaction_id', $transaction->id);
 
+        $this->assertArrayHasKey('extension_id', $response->json('data'));
+        $this->assertSame($extension->id, $response->json('data.extension_id'));
         $paymentId = $response->json('data.id');
         $this->assertDatabaseHas('payments', [
             'id' => $paymentId,
@@ -67,6 +69,12 @@ class RentalExtensionPaymentApiTest extends TestCase
             'rejection_note' => null,
             'proof_path' => null,
         ], 'mysql');
+
+        $historyResponse = $this->actingAsToken($borrower)
+            ->getJson("/api/rental-transactions/{$transaction->id}/payments")
+            ->assertOk();
+        $this->assertArrayHasKey('extension_id', $historyResponse->json('data.0'));
+        $this->assertSame($extension->id, $historyResponse->json('data.0.extension_id'));
 
         $transaction->refresh();
         $extension->refresh();
