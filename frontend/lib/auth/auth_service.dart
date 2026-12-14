@@ -19,6 +19,49 @@ class AuthFailure implements Exception {
   String toString() => message;
 }
 
+class ConversationMessage {
+  const ConversationMessage({
+    required this.id,
+    required this.conversationId,
+    required this.senderId,
+    required this.content,
+    required this.readAt,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String conversationId;
+  final String senderId;
+  final String content;
+  final DateTime? readAt;
+  final DateTime createdAt;
+
+  factory ConversationMessage.fromApiJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final conversationId = json['conversation_id'];
+    final senderId = json['sender_id'];
+    final readAt = json['read_at'];
+    final createdAt = json['created_at'];
+    if ((id is! int && id is! String) ||
+        (conversationId is! int && conversationId is! String) ||
+        (senderId is! int && senderId is! String) ||
+        json['content'] is! String ||
+        (readAt != null && readAt is! String) ||
+        createdAt is! String) {
+      throw const AuthFailure('Data pesan dari server tidak valid.');
+    }
+
+    return ConversationMessage(
+      id: id.toString(),
+      conversationId: conversationId.toString(),
+      senderId: senderId.toString(),
+      content: json['content'] as String,
+      readAt: readAt == null ? null : _parseApiDateTime(readAt),
+      createdAt: _parseApiDateTime(createdAt),
+    );
+  }
+}
+
 abstract interface class SessionTokenStore {
   Future<String?> read();
 
@@ -915,6 +958,29 @@ class AuthService {
   final String _baseUrl;
   String? _activeToken;
 
+  String get broadcastingAuthUrl {
+    final apiUri = Uri.parse(_baseUrl);
+    final segments = apiUri.pathSegments.toList();
+    if (segments.isNotEmpty && segments.last == 'api') {
+      segments.removeLast();
+    }
+    return apiUri
+        .replace(
+          pathSegments: [...segments, 'broadcasting', 'auth'],
+          query: null,
+          fragment: null,
+        )
+        .toString();
+  }
+
+  Future<Map<String, String>> conversationAuthorizationHeaders() async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+    return {'Authorization': 'Bearer $token'};
+  }
+
   static String _normalizeBaseUrl(String baseUrl) {
     final normalized = baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
     final uri = Uri.tryParse(normalized);
@@ -1392,6 +1458,68 @@ class AuthService {
     return RentalRequestDetails.fromApiJson(rawRequest);
   }
 
+  Future<List<ConversationMessage>> loadConversationMessages(
+    String rentalRequestId,
+  ) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'GET',
+      _conversationMessagesPath(rentalRequestId),
+      token: token,
+    );
+    if (response.statusCode != 200) {
+      throw _conversationFailure(response);
+    }
+
+    final payload = _decodeObject(response.body);
+    final rawMessages = payload['data'];
+    if (rawMessages is! List) {
+      throw const AuthFailure('Data percakapan dari server tidak valid.');
+    }
+    return List.unmodifiable(
+      rawMessages.map((rawMessage) {
+        if (rawMessage is! Map<String, dynamic>) {
+          throw const AuthFailure('Data pesan dari server tidak valid.');
+        }
+        return ConversationMessage.fromApiJson(rawMessage);
+      }),
+    );
+  }
+
+  Future<ConversationMessage> sendConversationMessage({
+    required String rentalRequestId,
+    required String content,
+  }) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'POST',
+      _conversationMessagesPath(rentalRequestId),
+      token: token,
+      body: {'content': content},
+    );
+    if (response.statusCode != 201) {
+      throw _conversationFailure(response);
+    }
+
+    final payload = _decodeObject(response.body);
+    final rawMessage = payload['data'];
+    if (rawMessage is! Map<String, dynamic>) {
+      throw const AuthFailure('Data pesan dari server tidak valid.');
+    }
+    return ConversationMessage.fromApiJson(rawMessage);
+  }
+
+  String _conversationMessagesPath(String rentalRequestId) =>
+      '/rental-requests/${Uri.encodeComponent(rentalRequestId)}/conversation/messages';
+
   Future<void> acceptRentalNegotiation({
     required String rentalRequestId,
     required String negotiationId,
@@ -1738,6 +1866,27 @@ class AuthService {
                 ? null
                 : responseMessage) ??
             'Periksa kembali data pembayaran.',
+      ),
+      _ => _failureForStatus(response.statusCode),
+    };
+  }
+
+  AuthFailure _conversationFailure(http.Response response) {
+    final payload = _tryDecodeObject(response.body);
+    final message = payload?['message'];
+    final responseMessage = message is String && message.trim().isNotEmpty
+        ? message
+        : null;
+
+    return switch (response.statusCode) {
+      401 => const AuthFailure('Sesi tidak valid. Silakan masuk kembali.'),
+      403 => const AuthFailure('Anda tidak dapat mengakses percakapan ini.'),
+      404 => const AuthFailure('Percakapan tidak ditemukan.'),
+      409 => AuthFailure(responseMessage ?? 'Percakapan sudah ditutup.'),
+      422 => AuthFailure(
+        _firstValidationError(payload) ??
+            responseMessage ??
+            'Pesan tidak dapat dikirim. Periksa kembali isinya.',
       ),
       _ => _failureForStatus(response.statusCode),
     };

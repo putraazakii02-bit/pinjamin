@@ -2,6 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_service.dart';
+import '../chat/conversation_realtime.dart';
+import 'conversation_chat_screen.dart';
 import '../theme/pinjamin_colors.dart';
 import '../widgets/pinjamin_background.dart';
 
@@ -12,12 +14,14 @@ class RentalRequestDetailScreen extends StatefulWidget {
     required this.user,
     required this.authService,
     required this.onBack,
+    this.realtimeAdapter = const ReverbConversationRealtime(),
   });
 
   final String rentalRequestId;
   final AuthenticatedUser user;
   final AuthService authService;
   final VoidCallback onBack;
+  final ConversationRealtimeAdapter realtimeAdapter;
 
   @override
   State<RentalRequestDetailScreen> createState() =>
@@ -318,6 +322,32 @@ class _RentalRequestDetailScreenState extends State<RentalRequestDetailScreen> {
       key: const Key('rentalRequestDetail.content'),
       padding: const EdgeInsets.fromLTRB(18, 2, 18, 28),
       children: [
+        if (widget.user.role == 'student' &&
+            (details.owner.id == widget.user.id ||
+                details.borrower.id == widget.user.id)) ...[
+          FilledButton.icon(
+            key: const Key('rentalRequestDetail.openConversation'),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ConversationChatScreen(
+                    rentalRequestId: details.id,
+                    user: widget.user,
+                    authService: widget.authService,
+                    realtimeAdapter: widget.realtimeAdapter,
+                  ),
+                ),
+              );
+            },
+            icon: const Icon(Icons.chat_bubble_outline_rounded),
+            label: const Text('Buka percakapan'),
+            style: FilledButton.styleFrom(
+              backgroundColor: PinjaminColors.powderBlue,
+              foregroundColor: PinjaminColors.deepInk,
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         _AnimatedDetailsCard(
           child: _buildRequestCard(context, details),
         ),
