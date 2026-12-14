@@ -358,6 +358,7 @@ Map<String, dynamic> _paymentJson({
   return {
     'id': 91,
     'transaction_id': 72,
+    'extension_id': null,
     'reported_by': 10,
     'payment_method': method,
     'payment_type': 'rental_fee',

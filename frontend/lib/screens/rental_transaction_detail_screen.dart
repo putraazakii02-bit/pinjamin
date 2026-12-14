@@ -5,6 +5,7 @@ import 'package:pdfx/pdfx.dart';
 import '../auth/auth_service.dart';
 import '../theme/pinjamin_colors.dart';
 import '../widgets/pinjamin_background.dart';
+import 'rental_extension_section.dart';
 import 'rental_transactions_screen.dart' show transactionStatusLabel;
 
 class RentalTransactionDetailScreen extends StatefulWidget {
@@ -111,6 +112,10 @@ class _RentalTransactionDetailScreenState
             : 'Riwayat pembayaran belum dapat dimuat. Coba lagi.';
       });
     }
+  }
+
+  Future<void> _refreshAfterExtensionMutation() async {
+    await Future.wait([_loadTransaction(), _loadPayments()]);
   }
 
   Future<PaymentProofFile?> _pickProof() async {
@@ -623,6 +628,15 @@ class _RentalTransactionDetailScreenState
             const SizedBox(height: 12),
             transactionActions,
           ],
+          const SizedBox(height: 12),
+          RentalExtensionSection(
+            transaction: transaction,
+            user: widget.user,
+            authService: widget.authService,
+            onMutationSuccess: _refreshAfterExtensionMutation,
+            pickPaymentProof: _pickProof,
+            onViewPaymentProof: _showPaymentProof,
+          ),
           const SizedBox(height: 12),
           _buildPaymentSection(context, transaction),
         ],

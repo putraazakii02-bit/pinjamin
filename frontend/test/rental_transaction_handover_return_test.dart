@@ -34,6 +34,10 @@ void main() {
               operations.add('payments');
               return _jsonResponse({'data': <Object>[]});
             }
+            if (request.method == 'GET' &&
+                request.url.path == '/api/rental-transactions/72/extensions') {
+              return _jsonResponse({'data': <Object>[]});
+            }
 
             expect(request.method, 'PATCH');
             expect(request.url.path, scenario.endpoint);
@@ -79,6 +83,9 @@ void main() {
             if (request.url.path == '/api/rental-transactions/72') {
               return _jsonResponse({'data': scenario.transaction});
             }
+            if (request.url.path == '/api/rental-transactions/72/extensions') {
+              return _jsonResponse({'data': <Object>[]});
+            }
             expect(request.url.path, '/api/rental-transactions/72/payments');
             return _jsonResponse({'data': <Object>[]});
           }),
@@ -123,6 +130,9 @@ void main() {
             return _jsonResponse({'data': _transactionJson()});
           }
           if (request.url.path == '/api/rental-transactions/72/payments') {
+            return _jsonResponse({'data': <Object>[]});
+          }
+          if (request.url.path == '/api/rental-transactions/72/extensions') {
             return _jsonResponse({'data': <Object>[]});
           }
           expect(request.method, 'PATCH');
@@ -183,6 +193,9 @@ void main() {
           });
         }
         if (request.url.path == '/api/rental-transactions/72/payments') {
+          return _jsonResponse({'data': <Object>[]});
+        }
+        if (request.url.path == '/api/rental-transactions/72/extensions') {
           return _jsonResponse({'data': <Object>[]});
         }
         patchRequests++;

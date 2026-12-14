@@ -24,6 +24,9 @@ void main() {
           request.headers['authorization'],
           'Bearer synthetic-borrower-token',
         );
+        if (request.url.path == '/api/rental-transactions/72/extensions') {
+          return _jsonResponse({'data': <Object>[]});
+        }
         if (request.url.path == '/api/rental-transactions/72') {
           detailRequests++;
           return _jsonResponse({
@@ -115,7 +118,7 @@ void main() {
 
     expect(uploadRequests, 1);
     expect(detailRequests, 2);
-    expect(paymentHistoryRequests, 2);
+    expect(paymentHistoryRequests, 3);
     expect(
       find.byKey(const Key('rentalTransactionDetail.payment.91')),
       findsOneWidget,
@@ -130,6 +133,9 @@ void main() {
         baseUrl: 'https://api.example.test/api',
         tokenStore: _MemoryTokenStore()..value = 'synthetic-owner-token',
         client: MockClient((request) async {
+          if (request.url.path == '/api/rental-transactions/72/extensions') {
+            return _jsonResponse({'data': <Object>[]});
+          }
           if (request.url.path == '/api/rental-transactions/72') {
             return _jsonResponse({
               'data': _transactionJson(status: 'awaiting_payment_confirmation'),
@@ -179,6 +185,9 @@ void main() {
       baseUrl: 'https://api.example.test/api',
       tokenStore: _MemoryTokenStore()..value = 'synthetic-history-token',
       client: MockClient((request) async {
+        if (request.url.path == '/api/rental-transactions/72/extensions') {
+          return _jsonResponse({'data': <Object>[]});
+        }
         if (request.url.path == '/api/rental-transactions/72') {
           return _jsonResponse({'data': _transactionJson(status: 'completed')});
         }
@@ -235,7 +244,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(historyRequests, 2);
+    expect(historyRequests, 3);
     expect(
       find.byKey(const Key('rentalTransactionDetail.payments.empty')),
       findsOneWidget,
@@ -249,6 +258,9 @@ void main() {
       baseUrl: 'https://api.example.test/api',
       tokenStore: _MemoryTokenStore()..value = 'synthetic-ineligible-token',
       client: MockClient((request) async {
+        if (request.url.path == '/api/rental-transactions/72/extensions') {
+          return _jsonResponse({'data': <Object>[]});
+        }
         if (request.url.path == '/api/rental-transactions/72') {
           return _jsonResponse({'data': _transactionJson(status: 'completed')});
         }
@@ -308,6 +320,9 @@ void main() {
         baseUrl: 'https://api.example.test/api',
         tokenStore: _MemoryTokenStore()..value = 'synthetic-confirm-token',
         client: MockClient((request) async {
+          if (request.url.path == '/api/rental-transactions/72/extensions') {
+            return _jsonResponse({'data': <Object>[]});
+          }
           if (request.url.path == '/api/rental-transactions/72') {
             detailRequests++;
             return _jsonResponse({
@@ -362,7 +377,7 @@ void main() {
 
       expect(confirmRequests, 1);
       expect(detailRequests, 2);
-      expect(historyRequests, 2);
+      expect(historyRequests, 4);
       expect(find.text('Menunggu serah terima'), findsOneWidget);
       expect(find.text('Terkonfirmasi'), findsOneWidget);
     },
@@ -379,6 +394,9 @@ void main() {
       baseUrl: 'https://api.example.test/api',
       tokenStore: _MemoryTokenStore()..value = 'synthetic-dispose-token',
       client: MockClient((request) async {
+        if (request.url.path == '/api/rental-transactions/72/extensions') {
+          return _jsonResponse({'data': <Object>[]});
+        }
         if (request.url.path == '/api/rental-transactions/72') {
           detailRequests++;
           return _jsonResponse({
@@ -430,7 +448,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(detailRequests, 1);
-    expect(historyRequests, 1);
+    expect(historyRequests, 2);
     expect(tester.takeException(), isNull);
   });
 
@@ -443,6 +461,9 @@ void main() {
       baseUrl: 'https://api.example.test/api',
       tokenStore: _MemoryTokenStore()..value = 'synthetic-reject-token',
       client: MockClient((request) async {
+        if (request.url.path == '/api/rental-transactions/72/extensions') {
+          return _jsonResponse({'data': <Object>[]});
+        }
         if (request.url.path == '/api/rental-transactions/72') {
           return _jsonResponse({
             'data': _transactionJson(
@@ -498,7 +519,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(rejectRequests, 1);
-    expect(historyRequests, 2);
+    expect(historyRequests, 3);
     expect(find.text('Ditolak'), findsOneWidget);
     expect(find.text('Catatan penolakan: Image is unclear'), findsOneWidget);
   });
@@ -589,6 +610,7 @@ Map<String, dynamic> _paymentJson({
   return {
     'id': 91,
     'transaction_id': 72,
+    'extension_id': null,
     'reported_by': 10,
     'payment_method': method,
     'payment_type': 'rental_fee',

@@ -882,6 +882,7 @@ class RentalPayment {
   const RentalPayment({
     required this.id,
     required this.transactionId,
+    required this.extensionId,
     required this.reportedBy,
     required this.paymentMethod,
     required this.paymentType,
@@ -898,6 +899,7 @@ class RentalPayment {
 
   final String id;
   final String transactionId;
+  final String? extensionId;
   final String reportedBy;
   final String paymentMethod;
   final String paymentType;
@@ -914,6 +916,7 @@ class RentalPayment {
   factory RentalPayment.fromApiJson(Map<String, dynamic> json) {
     final id = json['id'];
     final transactionId = json['transaction_id'];
+    final extensionId = json['extension_id'];
     final reportedBy = json['reported_by'];
     final amount = json['amount'];
     final paymentNote = json['payment_note'];
@@ -929,6 +932,8 @@ class RentalPayment {
 
     if (!isId(id) ||
         !isId(transactionId) ||
+        !json.containsKey('extension_id') ||
+        (extensionId != null && !isId(extensionId)) ||
         !isId(reportedBy) ||
         (amount is! String && amount is! num) ||
         json['payment_method'] is! String ||
@@ -948,6 +953,7 @@ class RentalPayment {
     return RentalPayment(
       id: id.toString(),
       transactionId: transactionId.toString(),
+      extensionId: extensionId?.toString(),
       reportedBy: reportedBy.toString(),
       paymentMethod: json['payment_method'] as String,
       paymentType: json['payment_type'] as String,
@@ -966,6 +972,96 @@ class RentalPayment {
       rejectionNote: rejectionNote as String?,
       hasProof: json['has_proof'] as bool,
       proofUrl: proofUrl as String?,
+    );
+  }
+}
+
+class RentalExtensionDetails {
+  const RentalExtensionDetails({
+    required this.id,
+    required this.transactionId,
+    required this.proposerId,
+    required this.previousExtensionId,
+    required this.previousDueAt,
+    required this.proposedDueAt,
+    required this.proposedFee,
+    required this.message,
+    required this.status,
+    required this.respondedBy,
+    required this.respondedAt,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String transactionId;
+  final String proposerId;
+  final String? previousExtensionId;
+  final DateTime previousDueAt;
+  final DateTime proposedDueAt;
+  final String proposedFee;
+  final String? message;
+  final String status;
+  final String? respondedBy;
+  final DateTime? respondedAt;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  factory RentalExtensionDetails.fromApiJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final transactionId = json['transaction_id'];
+    final proposerId = json['proposer_id'];
+    final previousExtensionId = json['previous_extension_id'];
+    final previousDueAt = json['previous_due_at'];
+    final proposedDueAt = json['proposed_due_at'];
+    final proposedFee = json['proposed_fee'];
+    final message = json['message'];
+    final status = json['status'];
+    final respondedBy = json['responded_by'];
+    final respondedAt = json['responded_at'];
+    final createdAt = json['created_at'];
+    final updatedAt = json['updated_at'];
+
+    bool isId(Object? value) => value is int || value is String;
+    bool isOptionalId(Object? value) => value == null || isId(value);
+    bool isOptionalString(Object? value) => value == null || value is String;
+    bool isOptionalDate(Object? value) => value == null || value is String;
+
+    if (!isId(id) ||
+        !isId(transactionId) ||
+        !isId(proposerId) ||
+        !json.containsKey('previous_extension_id') ||
+        !isOptionalId(previousExtensionId) ||
+        previousDueAt is! String ||
+        proposedDueAt is! String ||
+        (proposedFee is! String && proposedFee is! num) ||
+        !isOptionalString(message) ||
+        status is! String ||
+        !json.containsKey('responded_by') ||
+        !isOptionalId(respondedBy) ||
+        !json.containsKey('responded_at') ||
+        !isOptionalDate(respondedAt) ||
+        createdAt is! String ||
+        updatedAt is! String) {
+      throw const AuthFailure('Data extension dari server tidak valid.');
+    }
+
+    return RentalExtensionDetails(
+      id: id.toString(),
+      transactionId: transactionId.toString(),
+      proposerId: proposerId.toString(),
+      previousExtensionId: previousExtensionId?.toString(),
+      previousDueAt: _parseApiDateTime(previousDueAt),
+      proposedDueAt: _parseApiDateTime(proposedDueAt),
+      proposedFee: proposedFee.toString(),
+      message: message as String?,
+      status: status,
+      respondedBy: respondedBy?.toString(),
+      respondedAt: respondedAt == null
+          ? null
+          : _parseApiDateTime(respondedAt as String),
+      createdAt: _parseApiDateTime(createdAt),
+      updatedAt: _parseApiDateTime(updatedAt),
     );
   }
 }
@@ -1269,9 +1365,20 @@ class AuthService {
     }
   }
 
-  Future<List<RentalPayment>> loadRentalFeePayments(
+  Future<List<RentalPayment>> loadRentalFeePayments(String transactionId) {
+    return _loadPayments(transactionId, paymentType: 'rental_fee');
+  }
+
+  Future<List<RentalPayment>> loadRentalExtensionPayments(
     String transactionId,
-  ) async {
+  ) {
+    return _loadPayments(transactionId, paymentType: 'extension_fee');
+  }
+
+  Future<List<RentalPayment>> _loadPayments(
+    String transactionId, {
+    required String paymentType,
+  }) async {
     final token = _activeToken ?? await _tokenStore.read();
     if (token == null || token.isEmpty) {
       throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
@@ -1297,9 +1404,11 @@ class AuthService {
       if (rawPayment is! Map<String, dynamic>) {
         throw const AuthFailure('Data pembayaran dari server tidak valid.');
       }
-      if (rawPayment['payment_type'] != 'rental_fee') continue;
+      if (rawPayment['payment_type'] != paymentType) continue;
       final payment = RentalPayment.fromApiJson(rawPayment);
-      if (payment.transactionId != transactionId) {
+      if (payment.transactionId != transactionId ||
+          (paymentType == 'rental_fee' && payment.extensionId != null) ||
+          (paymentType == 'extension_fee' && payment.extensionId == null)) {
         throw const AuthFailure('Data pembayaran dari server tidak valid.');
       }
       payments.add(payment);
@@ -1307,9 +1416,181 @@ class AuthService {
     return List.unmodifiable(payments);
   }
 
+  Future<List<RentalExtensionDetails>> loadRentalExtensions(
+    String transactionId,
+  ) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'GET',
+      '/rental-transactions/${Uri.encodeComponent(transactionId)}/extensions',
+      token: token,
+    );
+    if (response.statusCode != 200) {
+      throw _paymentFailure(response);
+    }
+
+    final rawExtensions = _decodeObject(response.body)['data'];
+    if (rawExtensions is! List) {
+      throw const AuthFailure('Data extension dari server tidak valid.');
+    }
+
+    final extensions = <RentalExtensionDetails>[];
+    for (final rawExtension in rawExtensions) {
+      if (rawExtension is! Map<String, dynamic>) {
+        throw const AuthFailure('Data extension dari server tidak valid.');
+      }
+      final extension = RentalExtensionDetails.fromApiJson(rawExtension);
+      if (extension.transactionId != transactionId) {
+        throw const AuthFailure('Data extension dari server tidak valid.');
+      }
+      extensions.add(extension);
+    }
+    return List.unmodifiable(extensions);
+  }
+
+  Future<RentalExtensionDetails> submitRentalExtension({
+    required String transactionId,
+    required DateTime proposedDueAt,
+  }) {
+    return _sendRentalExtensionAction(
+      transactionId: transactionId,
+      action: null,
+      method: 'POST',
+      body: {'proposed_due_at': proposedDueAt.toUtc().toIso8601String()},
+      expectedStatus: 201,
+    );
+  }
+
+  Future<RentalExtensionDetails> acceptRentalExtension({
+    required String transactionId,
+    required String extensionId,
+  }) {
+    return _sendRentalExtensionAction(
+      transactionId: transactionId,
+      extensionId: extensionId,
+      action: 'accept',
+      method: 'PATCH',
+      expectedStatus: 200,
+    );
+  }
+
+  Future<RentalExtensionDetails> rejectRentalExtension({
+    required String transactionId,
+    required String extensionId,
+  }) {
+    return _sendRentalExtensionAction(
+      transactionId: transactionId,
+      extensionId: extensionId,
+      action: 'reject',
+      method: 'PATCH',
+      expectedStatus: 200,
+    );
+  }
+
+  Future<RentalExtensionDetails> withdrawRentalExtension({
+    required String transactionId,
+    required String extensionId,
+  }) {
+    return _sendRentalExtensionAction(
+      transactionId: transactionId,
+      extensionId: extensionId,
+      action: 'withdraw',
+      method: 'PATCH',
+      expectedStatus: 200,
+    );
+  }
+
+  Future<RentalExtensionDetails> _sendRentalExtensionAction({
+    required String transactionId,
+    required String? action,
+    required String method,
+    required int expectedStatus,
+    String? extensionId,
+    Map<String, String>? body,
+  }) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final path = StringBuffer(
+      '/rental-transactions/${Uri.encodeComponent(transactionId)}/extensions',
+    );
+    if (extensionId != null) {
+      path.write('/${Uri.encodeComponent(extensionId)}');
+    }
+    if (action != null) {
+      path.write('/$action');
+    }
+    final response = await _send(
+      method,
+      path.toString(),
+      token: token,
+      body: body,
+    );
+    if (response.statusCode != expectedStatus) {
+      throw _paymentFailure(response);
+    }
+
+    final rawExtension = _decodeObject(response.body)['data'];
+    if (rawExtension is! Map<String, dynamic>) {
+      throw const AuthFailure('Data extension dari server tidak valid.');
+    }
+    final extension = RentalExtensionDetails.fromApiJson(rawExtension);
+    if (extension.transactionId != transactionId ||
+        (extensionId != null && extension.id != extensionId)) {
+      throw const AuthFailure('Data extension dari server tidak valid.');
+    }
+    return extension;
+  }
+
   Future<RentalPayment> reportRentalFeePayment({
     required String transactionId,
     required String paymentMethod,
+    String? paymentNote,
+    PaymentProofFile? proof,
+  }) async {
+    return _reportPayment(
+      transactionId: transactionId,
+      paymentMethod: paymentMethod,
+      paymentNote: paymentNote,
+      proof: proof,
+      path:
+          '/rental-transactions/${Uri.encodeComponent(transactionId)}/payments',
+      expectedPaymentType: 'rental_fee',
+    );
+  }
+
+  Future<RentalPayment> reportRentalExtensionPayment({
+    required String transactionId,
+    required String extensionId,
+    required String paymentMethod,
+    String? paymentNote,
+    PaymentProofFile? proof,
+  }) {
+    return _reportPayment(
+      transactionId: transactionId,
+      paymentMethod: paymentMethod,
+      paymentNote: paymentNote,
+      proof: proof,
+      path:
+          '/rental-transactions/${Uri.encodeComponent(transactionId)}'
+          '/extensions/${Uri.encodeComponent(extensionId)}/payments',
+      expectedPaymentType: 'extension_fee',
+      expectedExtensionId: extensionId,
+    );
+  }
+
+  Future<RentalPayment> _reportPayment({
+    required String transactionId,
+    required String paymentMethod,
+    required String path,
+    required String expectedPaymentType,
+    String? expectedExtensionId,
     String? paymentNote,
     PaymentProofFile? proof,
   }) async {
@@ -1338,20 +1619,13 @@ class AuthService {
       throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
     }
 
-    final request =
-        http.MultipartRequest(
-            'POST',
-            Uri.parse(
-              '$_baseUrl/rental-transactions/'
-              '${Uri.encodeComponent(transactionId)}/payments',
-            ),
-          )
-          ..followRedirects = false
-          ..headers.addAll({
-            'Accept': 'application/json',
-            'Authorization': 'Bearer $token',
-          })
-          ..fields['payment_method'] = paymentMethod;
+    final request = http.MultipartRequest('POST', Uri.parse('$_baseUrl$path'))
+      ..followRedirects = false
+      ..headers.addAll({
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      })
+      ..fields['payment_method'] = paymentMethod;
     final note = paymentNote?.trim();
     if (note != null && note.isNotEmpty) {
       request.fields['payment_note'] = note;
@@ -1371,6 +1645,8 @@ class AuthService {
       response,
       expectedStatus: 201,
       transactionId: transactionId,
+      expectedPaymentType: expectedPaymentType,
+      expectedExtensionId: expectedExtensionId,
     );
   }
 
@@ -1406,6 +1682,49 @@ class AuthService {
       response,
       expectedStatus: 200,
       transactionId: transactionId,
+    );
+  }
+
+  Future<RentalPayment> confirmRentalExtensionPayment({
+    required String transactionId,
+    required String extensionId,
+    required String paymentId,
+  }) async {
+    final response = await _sendPaymentAction(
+      transactionId: transactionId,
+      extensionId: extensionId,
+      paymentId: paymentId,
+      action: 'confirm',
+    );
+    return _parsePaymentActionResponse(
+      response,
+      expectedStatus: 200,
+      transactionId: transactionId,
+      expectedPaymentType: 'extension_fee',
+      expectedExtensionId: extensionId,
+    );
+  }
+
+  Future<RentalPayment> rejectRentalExtensionPayment({
+    required String transactionId,
+    required String extensionId,
+    required String paymentId,
+    String? rejectionNote,
+  }) async {
+    final note = rejectionNote?.trim();
+    final response = await _sendPaymentAction(
+      transactionId: transactionId,
+      extensionId: extensionId,
+      paymentId: paymentId,
+      action: 'reject',
+      body: note == null || note.isEmpty ? null : {'rejection_note': note},
+    );
+    return _parsePaymentActionResponse(
+      response,
+      expectedStatus: 200,
+      transactionId: transactionId,
+      expectedPaymentType: 'extension_fee',
+      expectedExtensionId: extensionId,
     );
   }
 
@@ -1459,25 +1778,28 @@ class AuthService {
     required String transactionId,
     required String paymentId,
     required String action,
+    String? extensionId,
     Map<String, String>? body,
   }) async {
     final token = _activeToken ?? await _tokenStore.read();
     if (token == null || token.isEmpty) {
       throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
     }
-    return _send(
-      'PATCH',
-      '/rental-transactions/${Uri.encodeComponent(transactionId)}'
-          '/payments/${Uri.encodeComponent(paymentId)}/$action',
-      token: token,
-      body: body,
-    );
+    final paymentPath = extensionId == null
+        ? '/rental-transactions/${Uri.encodeComponent(transactionId)}'
+              '/payments/${Uri.encodeComponent(paymentId)}/$action'
+        : '/rental-transactions/${Uri.encodeComponent(transactionId)}'
+              '/extensions/${Uri.encodeComponent(extensionId)}'
+              '/payments/${Uri.encodeComponent(paymentId)}/$action';
+    return _send('PATCH', paymentPath, token: token, body: body);
   }
 
   RentalPayment _parsePaymentActionResponse(
     http.Response response, {
     required int expectedStatus,
     required String transactionId,
+    String expectedPaymentType = 'rental_fee',
+    String? expectedExtensionId,
   }) {
     if (response.statusCode != expectedStatus) {
       throw _paymentFailure(response);
@@ -1488,7 +1810,8 @@ class AuthService {
     }
     final payment = RentalPayment.fromApiJson(rawPayment);
     if (payment.transactionId != transactionId ||
-        payment.paymentType != 'rental_fee') {
+        payment.paymentType != expectedPaymentType ||
+        payment.extensionId != expectedExtensionId) {
       throw const AuthFailure('Data pembayaran dari server tidak valid.');
     }
     return payment;
