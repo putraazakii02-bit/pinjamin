@@ -1225,6 +1225,50 @@ class AuthService {
     return transaction;
   }
 
+  Future<void> confirmOwnerHandover(String transactionId) {
+    return _sendRentalTransactionAction(
+      transactionId,
+      'handover/owner-confirm',
+    );
+  }
+
+  Future<void> confirmBorrowerReceipt(String transactionId) {
+    return _sendRentalTransactionAction(
+      transactionId,
+      'handover/borrower-confirm',
+    );
+  }
+
+  Future<void> confirmBorrowerReturn(String transactionId) {
+    return _sendRentalTransactionAction(
+      transactionId,
+      'return/borrower-confirm',
+    );
+  }
+
+  Future<void> confirmOwnerReturn(String transactionId) {
+    return _sendRentalTransactionAction(transactionId, 'return/owner-confirm');
+  }
+
+  Future<void> _sendRentalTransactionAction(
+    String transactionId,
+    String action,
+  ) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'PATCH',
+      '/rental-transactions/${Uri.encodeComponent(transactionId)}/$action',
+      token: token,
+    );
+    if (response.statusCode != 200) {
+      throw _failureForStatus(response.statusCode);
+    }
+  }
+
   Future<List<RentalPayment>> loadRentalFeePayments(
     String transactionId,
   ) async {

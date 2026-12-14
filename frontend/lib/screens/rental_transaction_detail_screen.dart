@@ -35,6 +35,8 @@ class _RentalTransactionDetailScreenState
   String? _errorMessage;
   String? _paymentError;
   String? _actionError;
+  String? _transactionActionError;
+  String? _activeTransactionAction;
   bool _isLoading = true;
   bool _isPaymentsLoading = true;
   bool _isActing = false;
@@ -180,6 +182,39 @@ class _RentalTransactionDetailScreenState
     }
   }
 
+  Future<void> _runTransactionAction(
+    String actionKey,
+    Future<void> Function() action,
+  ) async {
+    if (_isActing) return;
+
+    setState(() {
+      _isActing = true;
+      _activeTransactionAction = actionKey;
+      _transactionActionError = null;
+    });
+
+    try {
+      await action();
+      if (!mounted) return;
+      await _loadTransaction();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _transactionActionError = error is AuthFailure
+            ? error.message
+            : 'Tindakan transaksi belum dapat diproses. Coba lagi.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isActing = false;
+          _activeTransactionAction = null;
+        });
+      }
+    }
+  }
+
   Future<void> _reportPayment() async {
     await _runPaymentAction(
       () => widget.authService.reportRentalFeePayment(
@@ -225,6 +260,127 @@ class _RentalTransactionDetailScreenState
       widget.user.role == 'student' &&
       widget.user.id == transaction.ownerId &&
       transaction.status == 'awaiting_payment_confirmation';
+
+  Widget? _buildTransactionActions(
+    BuildContext context,
+    RentalTransactionDetails transaction,
+  ) {
+    if (widget.user.role == 'student' &&
+        widget.user.id == transaction.ownerId &&
+        transaction.status == 'awaiting_handover' &&
+        transaction.ownerHandoverConfirmedAt == null) {
+      return _buildTransactionAction(
+        context,
+        actionKey: 'owner-handover',
+        buttonKey: 'rentalTransactionDetail.handover.ownerConfirm',
+        label: 'Konfirmasi penyerahan barang',
+        icon: Icons.inventory_2_outlined,
+        action: () => widget.authService.confirmOwnerHandover(transaction.id),
+      );
+    }
+
+    if (widget.user.role == 'student' &&
+        widget.user.id == transaction.borrowerId &&
+        transaction.status == 'awaiting_handover' &&
+        transaction.ownerHandoverConfirmedAt != null &&
+        transaction.borrowerReceivedConfirmedAt == null) {
+      return _buildTransactionAction(
+        context,
+        actionKey: 'borrower-receipt',
+        buttonKey: 'rentalTransactionDetail.handover.borrowerConfirm',
+        label: 'Konfirmasi penerimaan barang',
+        icon: Icons.check_circle_outline_rounded,
+        action: () => widget.authService.confirmBorrowerReceipt(transaction.id),
+      );
+    }
+
+    if (widget.user.role == 'student' &&
+        widget.user.id == transaction.borrowerId &&
+        (transaction.status == 'active' || transaction.status == 'overdue') &&
+        transaction.borrowerReturnedAt == null) {
+      return _buildTransactionAction(
+        context,
+        actionKey: 'borrower-return',
+        buttonKey: 'rentalTransactionDetail.return.borrowerConfirm',
+        label: 'Mulai pengembalian barang',
+        icon: Icons.assignment_return_outlined,
+        action: () => widget.authService.confirmBorrowerReturn(transaction.id),
+      );
+    }
+
+    if (widget.user.role == 'student' &&
+        widget.user.id == transaction.ownerId &&
+        transaction.status == 'return_pending_confirmation' &&
+        transaction.borrowerReturnedAt != null &&
+        transaction.ownerReturnReceivedAt == null) {
+      return _buildTransactionAction(
+        context,
+        actionKey: 'owner-return',
+        buttonKey: 'rentalTransactionDetail.return.ownerConfirm',
+        label: 'Konfirmasi penerimaan pengembalian',
+        icon: Icons.move_to_inbox_outlined,
+        action: () => widget.authService.confirmOwnerReturn(transaction.id),
+      );
+    }
+
+    return null;
+  }
+
+  Widget _buildTransactionAction(
+    BuildContext context, {
+    required String actionKey,
+    required String buttonKey,
+    required String label,
+    required IconData icon,
+    required Future<void> Function() action,
+  }) {
+    return Card(
+      color: Colors.white.withValues(alpha: 0.96),
+      elevation: 3,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: PinjaminColors.deepInk.withValues(alpha: 0.12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_transactionActionError != null) ...[
+              Text(
+                _transactionActionError!,
+                key: const Key('rentalTransactionDetail.actionError'),
+                style: const TextStyle(color: Color(0xFFB3261E)),
+              ),
+              const SizedBox(height: 10),
+            ],
+            FilledButton.icon(
+              key: Key(buttonKey),
+              onPressed: _isActing
+                  ? null
+                  : () => _runTransactionAction(actionKey, action),
+              icon: _activeTransactionAction == actionKey
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : Icon(icon),
+              label: Text(
+                _activeTransactionAction == actionKey ? 'Memproses...' : label,
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: PinjaminColors.deepInk,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Future<void> _showPaymentProof(RentalPayment payment) async {
     setState(() {
@@ -361,6 +517,7 @@ class _RentalTransactionDetailScreenState
     }
 
     final transaction = _transaction!;
+    final transactionActions = _buildTransactionActions(context, transaction);
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 180),
       child: ListView(
@@ -462,6 +619,10 @@ class _RentalTransactionDetailScreenState
               ),
             ),
           ),
+          if (transactionActions != null) ...[
+            const SizedBox(height: 12),
+            transactionActions,
+          ],
           const SizedBox(height: 12),
           _buildPaymentSection(context, transaction),
         ],
