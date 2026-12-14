@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../screens/catalog_screen.dart';
 import '../screens/item_detail_screen.dart';
 import '../screens/login_screen.dart';
+import '../screens/my_items_screen.dart';
 import '../screens/notifications_screen.dart';
 import '../screens/profile_screen.dart';
 import '../screens/rental_requests_screen.dart';
@@ -29,6 +30,7 @@ class _AuthFlowState extends State<AuthFlow> {
   bool _showRentalRequests = false;
   bool _showRentalTransactions = false;
   bool _showNotifications = false;
+  bool _showMyItems = false;
   String? _selectedItemId;
   String? _selectedRentalRequestId;
   String? _selectedRentalTransactionId;
@@ -49,6 +51,7 @@ class _AuthFlowState extends State<AuthFlow> {
         _showRentalRequests = false;
         _showRentalTransactions = false;
         _showNotifications = false;
+        _showMyItems = false;
         _selectedItemId = null;
         _selectedRentalRequestId = null;
         _selectedRentalTransactionId = null;
@@ -81,6 +84,7 @@ class _AuthFlowState extends State<AuthFlow> {
         _showRentalRequests = false;
         _showRentalTransactions = false;
         _showNotifications = false;
+        _showMyItems = false;
         _selectedItemId = null;
         _selectedRentalRequestId = null;
         _selectedRentalTransactionId = null;
@@ -112,6 +116,7 @@ class _AuthFlowState extends State<AuthFlow> {
         _showRentalRequests = false;
         _showRentalTransactions = false;
         _showNotifications = false;
+        _showMyItems = false;
         _selectedItemId = null;
         _selectedRentalRequestId = null;
         _selectedRentalTransactionId = null;
@@ -142,6 +147,7 @@ class _AuthFlowState extends State<AuthFlow> {
       _showRentalRequests = false;
       _showRentalTransactions = false;
       _showNotifications = false;
+      _showMyItems = false;
       _selectedItemId = null;
       _selectedRentalRequestId = null;
       _selectedRentalTransactionId = null;
@@ -155,6 +161,7 @@ class _AuthFlowState extends State<AuthFlow> {
       _showRentalRequests = false;
       _showRentalTransactions = false;
       _showNotifications = false;
+      _showMyItems = false;
       _selectedItemId = null;
       _selectedRentalRequestId = null;
       _selectedRentalTransactionId = null;
@@ -167,6 +174,7 @@ class _AuthFlowState extends State<AuthFlow> {
       _showRentalRequests = false;
       _showRentalTransactions = false;
       _showNotifications = false;
+      _showMyItems = false;
       _selectedItemId = null;
       _selectedRentalRequestId = null;
       _selectedRentalTransactionId = null;
@@ -192,6 +200,7 @@ class _AuthFlowState extends State<AuthFlow> {
       _showRentalRequests = true;
       _showRentalTransactions = false;
       _showNotifications = false;
+      _showMyItems = false;
       _selectedItemId = null;
       _selectedRentalRequestId = null;
       _selectedRentalTransactionId = null;
@@ -205,6 +214,7 @@ class _AuthFlowState extends State<AuthFlow> {
       _showRentalRequests = false;
       _showRentalTransactions = true;
       _showNotifications = false;
+      _showMyItems = false;
       _selectedItemId = null;
       _selectedRentalRequestId = null;
       _selectedRentalTransactionId = null;
@@ -227,10 +237,29 @@ class _AuthFlowState extends State<AuthFlow> {
       _showRentalRequests = false;
       _showRentalTransactions = false;
       _showNotifications = true;
+      _showMyItems = false;
       _selectedItemId = null;
       _selectedRentalRequestId = null;
       _selectedRentalTransactionId = null;
     });
+  }
+
+  void _openMyItems() {
+    if (_user?.role != 'student') return;
+    setState(() {
+      _showProfile = false;
+      _showRentalRequests = false;
+      _showRentalTransactions = false;
+      _showNotifications = false;
+      _showMyItems = true;
+      _selectedItemId = null;
+      _selectedRentalRequestId = null;
+      _selectedRentalTransactionId = null;
+    });
+  }
+
+  void _closeMyItems() {
+    setState(() => _showMyItems = false);
   }
 
   void _closeNotifications() {
@@ -285,6 +314,14 @@ class _AuthFlowState extends State<AuthFlow> {
 
     final user = _user;
     if (user != null) {
+      if (_showMyItems && user.role == 'student') {
+        return MyItemsScreen(
+          user: user,
+          authService: widget.authService,
+          onBack: _closeMyItems,
+        );
+      }
+
       if (_showNotifications) {
         return NotificationsScreen(
           authService: widget.authService,
@@ -348,6 +385,7 @@ class _AuthFlowState extends State<AuthFlow> {
         authService: widget.authService,
         onOpenProfile: _openProfile,
         onOpenItem: _openItem,
+        onOpenMyItems: user.role == 'student' ? _openMyItems : null,
         onOpenNotifications: _openNotifications,
         onOpenRentalRequests: user.role == 'student'
             ? _openRentalRequests

@@ -285,6 +285,24 @@ class CatalogItemImage {
   }
 }
 
+class ItemCategory {
+  const ItemCategory({required this.id, required this.name});
+
+  final String id;
+  final String name;
+
+  factory ItemCategory.fromApiJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    if ((id is! int && id is! String) ||
+        json['name'] is! String ||
+        json['is_active'] is! bool) {
+      throw const AuthFailure('Data kategori dari server tidak valid.');
+    }
+
+    return ItemCategory(id: id.toString(), name: json['name'] as String);
+  }
+}
+
 class CatalogItem {
   const CatalogItem({
     required this.id,
@@ -1247,6 +1265,166 @@ class AuthService {
     return List.unmodifiable(items);
   }
 
+  Future<List<CatalogItem>> loadMyItems() async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send('GET', '/my/items', token: token);
+    if (response.statusCode != 200) {
+      throw _itemFailure(response);
+    }
+
+    final payload = _decodeObject(response.body);
+    final rawItems = payload['data'];
+    if (rawItems is! List) {
+      throw const AuthFailure('Data barang milik Anda tidak valid.');
+    }
+
+    final items = <CatalogItem>[];
+    for (final rawItem in rawItems) {
+      if (rawItem is! Map<String, dynamic>) {
+        throw const AuthFailure('Data barang milik Anda tidak valid.');
+      }
+      items.add(CatalogItem.fromApiJson(rawItem));
+    }
+
+    return List.unmodifiable(items);
+  }
+
+  Future<List<ItemCategory>> loadItemCategories() async {
+    final response = await _send('GET', '/categories');
+    if (response.statusCode != 200) {
+      throw _itemFailure(response);
+    }
+
+    final payload = _decodeObject(response.body);
+    final rawCategories = payload['data'];
+    if (rawCategories is! List) {
+      throw const AuthFailure('Data kategori dari server tidak valid.');
+    }
+
+    final categories = <ItemCategory>[];
+    for (final rawCategory in rawCategories) {
+      if (rawCategory is! Map<String, dynamic>) {
+        throw const AuthFailure('Data kategori dari server tidak valid.');
+      }
+      categories.add(ItemCategory.fromApiJson(rawCategory));
+    }
+
+    return List.unmodifiable(categories);
+  }
+
+  Future<CatalogItem> createItem({
+    required String categoryId,
+    required String title,
+    required String description,
+    required String dailyPrice,
+    required String itemCondition,
+    required String? conditionNotes,
+  }) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'POST',
+      '/items',
+      token: token,
+      body: {
+        'category_id': categoryId,
+        'title': title,
+        'description': description,
+        'daily_price': dailyPrice,
+        'item_condition': itemCondition,
+        'condition_notes': conditionNotes,
+      },
+    );
+    if (response.statusCode != 201) {
+      throw _itemFailure(response);
+    }
+
+    return _itemFromResponse(response);
+  }
+
+  Future<CatalogItem> updateItem({
+    required String itemId,
+    required String? categoryId,
+    required String title,
+    required String description,
+    required String dailyPrice,
+    required String itemCondition,
+    required String? conditionNotes,
+    required String listingStatus,
+  }) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final body = <String, dynamic>{
+      'title': title,
+      'description': description,
+      'daily_price': dailyPrice,
+      'item_condition': itemCondition,
+      'condition_notes': conditionNotes,
+      'listing_status': listingStatus,
+    };
+    if (categoryId != null) {
+      body['category_id'] = categoryId;
+    }
+
+    final response = await _send(
+      'PATCH',
+      '/items/${Uri.encodeComponent(itemId)}',
+      token: token,
+      body: body,
+    );
+    if (response.statusCode != 200) {
+      throw _itemFailure(response);
+    }
+
+    return _itemFromResponse(response);
+  }
+
+  Future<void> deleteItem(String itemId) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'DELETE',
+      '/items/${Uri.encodeComponent(itemId)}',
+      token: token,
+    );
+    if (response.statusCode != 204) {
+      throw _itemFailure(response);
+    }
+  }
+
+  CatalogItem _itemFromResponse(http.Response response) {
+    final payload = _decodeObject(response.body);
+    final rawItem = payload['data'];
+    if (rawItem is! Map<String, dynamic>) {
+      throw const AuthFailure('Data barang dari server tidak valid.');
+    }
+    return CatalogItem.fromApiJson(rawItem);
+  }
+
+  AuthFailure _itemFailure(http.Response response) {
+    return switch (response.statusCode) {
+      401 => const AuthFailure('Sesi tidak valid. Silakan masuk kembali.'),
+      403 => const AuthFailure('Aksi pengelolaan barang tidak diizinkan.'),
+      404 => const AuthFailure('Barang atau kategori tidak ditemukan.'),
+      422 => const AuthFailure('Periksa kembali data barang yang dimasukkan.'),
+      >= 500 => const AuthFailure('Server sedang bermasalah. Coba lagi nanti.'),
+      _ => const AuthFailure('Permintaan barang tidak dapat diproses.'),
+    };
+  }
+
   Future<List<AppNotification>> loadNotifications() async {
     final token = _activeToken ?? await _tokenStore.read();
     if (token == null || token.isEmpty) {
@@ -2187,7 +2365,7 @@ class AuthService {
     String method,
     String path, {
     String? token,
-    Map<String, String>? body,
+    Map<String, dynamic>? body,
   }) async {
     final headers = <String, String>{'Accept': 'application/json'};
     if (body != null) {
@@ -2211,6 +2389,7 @@ class AuthService {
           headers: headers,
           body: body == null ? null : jsonEncode(body),
         ),
+        'DELETE' => _client.delete(uri, headers: headers),
         _ => throw ArgumentError.value(method, 'method'),
       };
       return await request.timeout(const Duration(seconds: 15));
