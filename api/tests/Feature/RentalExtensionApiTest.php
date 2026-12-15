@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\InAppNotification;
 use App\Models\Item;
 use App\Models\Payment;
 use App\Models\RentalExtension;
@@ -12,7 +13,9 @@ use App\Models\RentalTransaction;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Tests\TestCase;
 
 class RentalExtensionApiTest extends TestCase
@@ -40,6 +43,7 @@ class RentalExtensionApiTest extends TestCase
             ->assertJsonPath('data.message', null);
 
         $extensionId = $response->json('data.id');
+        $extension = RentalExtension::on('mysql')->findOrFail($extensionId);
         $this->assertDatabaseHas('rental_extensions', [
             'id' => $extensionId,
             'transaction_id' => $transaction->id,
@@ -53,6 +57,16 @@ class RentalExtensionApiTest extends TestCase
             'responded_by' => null,
             'responded_at' => null,
         ], 'mysql');
+        $item = Item::on('mysql')->withTrashed()->findOrFail($transaction->item_id);
+        $this->assertExtensionNotification(
+            $owner,
+            $borrower,
+            $transaction,
+            $extension,
+            'submitted',
+            'Perpanjangan sewa diajukan',
+            $borrower->name.' mengajukan perpanjangan sewa untuk '.$item->title.'.'
+        );
 
         $transaction->refresh();
         $this->assertSame('active', $transaction->status);
@@ -75,6 +89,132 @@ class RentalExtensionApiTest extends TestCase
             ->assertUnauthorized();
         $this->patchJson($this->extensionActionEndpoint($transaction, $extension, 'accept'))
             ->assertUnauthorized();
+    }
+
+    public function test_extension_notification_creation_failure_rolls_back_each_action(): void
+    {
+        $this->withoutExceptionHandling();
+
+        foreach (['submitted', 'accepted', 'rejected', 'withdrawn'] as $action) {
+            [$owner, $borrower, $transaction] = $this->createTransaction();
+            $extension = $action === 'submitted'
+                ? null
+                : $this->createExtension($transaction);
+            $eventName = 'eloquent.creating: '.InAppNotification::class;
+
+            Event::listen($eventName, static function (): void {
+                throw new RuntimeException('Simulated Extension notification failure.');
+            });
+
+            try {
+                if ($action === 'submitted') {
+                    $this->actingAsToken($borrower)
+                        ->postJson($this->extensionsEndpoint($transaction), [
+                            'proposed_due_at' => $transaction->due_at->addDays(2)->toDateTimeString(),
+                        ]);
+                } else {
+                    $actor = $action === 'withdrawn' ? $borrower : $owner;
+                    $endpointAction = match ($action) {
+                        'accepted' => 'accept',
+                        'rejected' => 'reject',
+                        'withdrawn' => 'withdraw',
+                    };
+                    $this->actingAsToken($actor)
+                        ->patchJson($this->extensionActionEndpoint(
+                            $transaction,
+                            $extension,
+                            $endpointAction
+                        ));
+                }
+                $this->fail('Expected the notification creation failure to escape the request.');
+            } catch (RuntimeException $exception) {
+                $this->assertSame(
+                    'Simulated Extension notification failure.',
+                    $exception->getMessage()
+                );
+            } finally {
+                Event::forget($eventName);
+            }
+
+            $this->assertNoExtensionNotifications($transaction);
+            if ($action === 'submitted') {
+                $this->assertSame(
+                    0,
+                    RentalExtension::on('mysql')->where('transaction_id', $transaction->id)->count()
+                );
+            } else {
+                $extension->refresh();
+                $this->assertSame('pending', $extension->status);
+                $this->assertNull($extension->responded_by);
+                $this->assertNull($extension->responded_at);
+            }
+        }
+    }
+
+    public function test_extension_notifications_work_for_soft_deleted_items(): void
+    {
+        [$owner, $borrower, $transaction] = $this->createTransaction();
+        $item = Item::on('mysql')->findOrFail($transaction->item_id);
+        $item->delete();
+
+        $response = $this->actingAsToken($borrower)
+            ->postJson($this->extensionsEndpoint($transaction), [
+                'proposed_due_at' => $transaction->due_at->addDays(2)->toDateTimeString(),
+            ])
+            ->assertCreated();
+        $submitted = RentalExtension::on('mysql')->findOrFail($response->json('data.id'));
+        $this->assertExtensionNotification(
+            $owner,
+            $borrower,
+            $transaction,
+            $submitted,
+            'submitted',
+            'Perpanjangan sewa diajukan',
+            $borrower->name.' mengajukan perpanjangan sewa untuk '.$item->title.'.'
+        );
+
+        $this->actingAsToken($owner)
+            ->patchJson($this->extensionActionEndpoint($transaction, $submitted, 'accept'))
+            ->assertOk();
+        $submitted->refresh();
+        $this->assertExtensionNotification(
+            $borrower,
+            $owner,
+            $transaction,
+            $submitted,
+            'accepted',
+            'Perpanjangan sewa disetujui',
+            $owner->name.' menyetujui perpanjangan sewa untuk '.$item->title.'.'
+        );
+
+        $rejected = $this->createExtension($transaction);
+        $this->actingAsToken($owner)
+            ->patchJson($this->extensionActionEndpoint($transaction, $rejected, 'reject'))
+            ->assertOk();
+        $rejected->refresh();
+        $this->assertExtensionNotification(
+            $borrower,
+            $owner,
+            $transaction,
+            $rejected,
+            'rejected',
+            'Perpanjangan sewa ditolak',
+            $owner->name.' menolak perpanjangan sewa untuk '.$item->title.'.'
+        );
+
+        $withdrawn = $this->createExtension($transaction);
+        $this->actingAsToken($borrower)
+            ->patchJson($this->extensionActionEndpoint($transaction, $withdrawn, 'withdraw'))
+            ->assertOk();
+        $this->assertExtensionNotification(
+            $owner,
+            $borrower,
+            $transaction,
+            $withdrawn,
+            'withdrawn',
+            'Perpanjangan sewa ditarik',
+            $borrower->name.' menarik perpanjangan sewa untuk '.$item->title.'.'
+        );
     }
 
     public function test_suspended_and_deactivated_borrowers_and_owners_are_rejected(): void
@@ -267,6 +407,7 @@ class RentalExtensionApiTest extends TestCase
                 1,
                 RentalExtension::on('mysql')->where('transaction_id', $transaction->id)->count()
             );
+            $this->assertNoExtensionNotifications($transaction);
         }
     }
 
@@ -389,6 +530,7 @@ class RentalExtensionApiTest extends TestCase
                 ->where('payment_type', 'extension_fee')
                 ->count()
         );
+        $this->assertNoExtensionNotifications($transaction);
     }
 
     public function test_accept_and_reject_reject_multiple_active_payments_without_changing_data(): void
@@ -477,6 +619,16 @@ class RentalExtensionApiTest extends TestCase
             0,
             Payment::on('mysql')->where('transaction_id', $transaction->id)->count()
         );
+        $item = Item::on('mysql')->withTrashed()->findOrFail($transaction->item_id);
+        $this->assertExtensionNotification(
+            $borrower,
+            $owner,
+            $transaction,
+            $extension,
+            'accepted',
+            'Perpanjangan sewa disetujui',
+            $owner->name.' menyetujui perpanjangan sewa untuk '.$item->title.'.'
+        );
     }
 
     public function test_owner_can_reject_pending_extension_without_changing_transaction_or_creating_payment(): void
@@ -502,6 +654,16 @@ class RentalExtensionApiTest extends TestCase
         $this->assertSame(
             0,
             Payment::on('mysql')->where('transaction_id', $transaction->id)->count()
+        );
+        $item = Item::on('mysql')->withTrashed()->findOrFail($transaction->item_id);
+        $this->assertExtensionNotification(
+            $borrower,
+            $owner,
+            $transaction,
+            $extension,
+            'rejected',
+            'Perpanjangan sewa ditolak',
+            $owner->name.' menolak perpanjangan sewa untuk '.$item->title.'.'
         );
     }
 
@@ -562,6 +724,7 @@ class RentalExtensionApiTest extends TestCase
         $this->assertSame('pending', $extension->status);
         $this->assertNull($extension->responded_by);
         $this->assertNull($extension->responded_at);
+        $this->assertNoExtensionNotifications($transaction);
     }
 
     public function test_responses_are_rejected_after_return_starts_or_transaction_completes(): void
@@ -596,6 +759,7 @@ class RentalExtensionApiTest extends TestCase
 
                 $extension->refresh();
                 $this->assertSame($status, $extension->status);
+                $this->assertNoExtensionNotifications($transaction);
             }
         }
     }
@@ -629,6 +793,7 @@ class RentalExtensionApiTest extends TestCase
         $this->assertSame('pending', $extension->status);
         $this->assertNull($extension->responded_by);
         $this->assertNull($extension->responded_at);
+        $this->assertNoExtensionNotifications($transaction);
     }
 
     public function test_borrower_can_withdraw_pending_extension_without_changing_transaction_or_payment(): void
@@ -671,6 +836,16 @@ class RentalExtensionApiTest extends TestCase
             'payment_type' => 'extension_fee',
             'payment_status' => 'reported',
         ], 'mysql');
+        $item = Item::on('mysql')->withTrashed()->findOrFail($transaction->item_id);
+        $this->assertExtensionNotification(
+            $owner,
+            $borrower,
+            $transaction,
+            $extension,
+            'withdrawn',
+            'Perpanjangan sewa ditarik',
+            $borrower->name.' menarik perpanjangan sewa untuk '.$item->title.'.'
+        );
     }
 
     public function test_owner_admin_and_outside_user_cannot_withdraw_extension(): void
@@ -786,6 +961,7 @@ class RentalExtensionApiTest extends TestCase
                 ->where('status', 'withdrawn')
                 ->count()
         );
+        $this->assertExtensionNotificationCount($transaction, $extension, 'withdrawn', 1);
     }
 
     public function test_withdraw_does_not_add_a_transaction_status_restriction(): void
@@ -884,6 +1060,87 @@ class RentalExtensionApiTest extends TestCase
         $this->actingAsToken($owner)
             ->getJson($this->extensionsEndpoint($transaction))
             ->assertForbidden();
+    }
+
+    private function assertExtensionNotification(
+        User $recipient,
+        User $actor,
+        RentalTransaction $transaction,
+        RentalExtension $extension,
+        string $action,
+        string $title,
+        string $body
+    ): void {
+        $notifications = InAppNotification::on('mysql')
+            ->where('type', 'rental_extension')
+            ->where('data->transaction_id', $transaction->getKey())
+            ->where('data->extension_id', $extension->getKey())
+            ->where('data->action', $action)
+            ->get();
+        $this->assertCount(1, $notifications);
+
+        $notification = $notifications->firstOrFail();
+        $item = Item::on('mysql')->withTrashed()->findOrFail($transaction->item_id);
+        $this->assertSame((string) $recipient->getKey(), (string) $notification->user_id);
+        $this->assertSame($title, $notification->title);
+        $this->assertSame($body, $notification->body);
+        $this->assertSame($action, $notification->data['action']);
+        $this->assertSame(
+            (string) $transaction->getKey(),
+            (string) $notification->data['transaction_id']
+        );
+        $this->assertSame(
+            (string) $extension->getKey(),
+            (string) $notification->data['extension_id']
+        );
+        $this->assertSame(
+            $extension->proposed_due_at->toDateTimeString(),
+            $notification->data['proposed_due_at']
+        );
+        $this->assertSame((string) $extension->proposed_fee, (string) $notification->data['proposed_fee']);
+        $this->assertSame((string) $actor->getKey(), (string) $notification->data['actor']['id']);
+        $this->assertSame($actor->name, $notification->data['actor']['name']);
+        $this->assertSame((string) $item->getKey(), (string) $notification->data['item']['id']);
+        $this->assertSame($item->title, $notification->data['item']['title']);
+        $this->assertNull($notification->read_at);
+        $this->assertSame(
+            0,
+            InAppNotification::on('mysql')
+                ->where('user_id', $actor->getKey())
+                ->where('type', 'rental_extension')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->where('data->extension_id', $extension->getKey())
+                ->where('data->action', $action)
+                ->count()
+        );
+    }
+
+    private function assertExtensionNotificationCount(
+        RentalTransaction $transaction,
+        RentalExtension $extension,
+        string $action,
+        int $expected
+    ): void {
+        $this->assertSame(
+            $expected,
+            InAppNotification::on('mysql')
+                ->where('type', 'rental_extension')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->where('data->extension_id', $extension->getKey())
+                ->where('data->action', $action)
+                ->count()
+        );
+    }
+
+    private function assertNoExtensionNotifications(RentalTransaction $transaction): void
+    {
+        $this->assertSame(
+            0,
+            InAppNotification::on('mysql')
+                ->where('type', 'rental_extension')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->count()
+        );
     }
 
     private function createTransaction(

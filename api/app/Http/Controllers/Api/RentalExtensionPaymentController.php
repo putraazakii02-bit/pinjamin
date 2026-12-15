@@ -113,6 +113,12 @@ class RentalExtensionPaymentController extends Controller
                 $payment->rejected_at = null;
                 $payment->rejection_note = null;
                 $payment->save();
+                $this->createExtensionPaymentNotification(
+                    $lockedTransaction,
+                    $lockedExtension,
+                    $payment,
+                    'reported'
+                );
 
                 return $payment;
             });
@@ -248,6 +254,12 @@ class RentalExtensionPaymentController extends Controller
                 $lockedPayment->confirmed_at = null;
                 $lockedPayment->save();
             }
+            $this->createExtensionPaymentNotification(
+                $lockedTransaction,
+                $lockedExtension,
+                $lockedPayment,
+                $decision
+            );
 
             return $lockedPayment;
         });
@@ -260,6 +272,58 @@ class RentalExtensionPaymentController extends Controller
             ->additional(['message' => $message])
             ->response()
             ->setStatusCode(200);
+    }
+
+    private function createExtensionPaymentNotification(
+        RentalTransaction $transaction,
+        RentalExtension $extension,
+        Payment $payment,
+        string $action
+    ): void {
+        $recipient = match ($action) {
+            'reported' => $transaction->owner()->firstOrFail(),
+            'confirmed', 'rejected' => $transaction->borrower()->firstOrFail(),
+        };
+        $actor = match ($action) {
+            'reported' => $payment->reportedBy()->firstOrFail(),
+            'confirmed' => $payment->confirmedBy()->firstOrFail(),
+            'rejected' => $payment->rejectedBy()->firstOrFail(),
+        };
+        $item = $transaction->item()->withTrashed()->firstOrFail();
+        $title = match ($action) {
+            'reported' => 'Pembayaran dilaporkan',
+            'confirmed' => 'Pembayaran dikonfirmasi',
+            'rejected' => 'Pembayaran ditolak',
+        };
+        $verb = match ($action) {
+            'reported' => 'melaporkan pembayaran biaya perpanjangan untuk',
+            'confirmed' => 'mengonfirmasi pembayaran biaya perpanjangan untuk',
+            'rejected' => 'menolak pembayaran biaya perpanjangan untuk',
+        };
+
+        $recipient->inAppNotifications()->create([
+            'type' => 'payment',
+            'title' => $title,
+            'body' => $actor->name.' '.$verb.' '.$item->title.'.',
+            'data' => [
+                'action' => $action,
+                'payment_id' => $payment->getKey(),
+                'transaction_id' => $transaction->getKey(),
+                'extension_id' => $extension->getKey(),
+                'payment_type' => $payment->payment_type,
+                'payment_method' => $payment->payment_method,
+                'amount' => $payment->amount,
+                'proposed_due_at' => $extension->proposed_due_at->toDateTimeString(),
+                'actor' => [
+                    'id' => $actor->getKey(),
+                    'name' => $actor->name,
+                ],
+                'item' => [
+                    'id' => $item->getKey(),
+                    'title' => $item->title,
+                ],
+            ],
+        ]);
     }
 
     /**

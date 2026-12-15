@@ -149,6 +149,7 @@ class RentalExtensionController extends Controller
             $extension->responded_by = null;
             $extension->responded_at = null;
             $extension->save();
+            $this->createExtensionNotification($lockedTransaction, $extension, 'submitted');
 
             return $extension;
         });
@@ -225,6 +226,11 @@ class RentalExtensionController extends Controller
             $lockedExtension->responded_by = $request->user()->getAuthIdentifier();
             $lockedExtension->responded_at = now();
             $lockedExtension->save();
+            $this->createExtensionNotification(
+                $lockedTransaction,
+                $lockedExtension,
+                $responseStatus
+            );
 
             return $lockedExtension;
         });
@@ -275,6 +281,11 @@ class RentalExtensionController extends Controller
 
             $lockedExtension->status = 'withdrawn';
             $lockedExtension->save();
+            $this->createExtensionNotification(
+                $lockedTransaction,
+                $lockedExtension,
+                'withdrawn'
+            );
 
             return $lockedExtension;
         });
@@ -283,6 +294,55 @@ class RentalExtensionController extends Controller
             ->additional(['message' => 'Extension withdrawn successfully.'])
             ->response()
             ->setStatusCode(200);
+    }
+
+    private function createExtensionNotification(
+        RentalTransaction $transaction,
+        RentalExtension $extension,
+        string $action
+    ): void {
+        $recipient = match ($action) {
+            'submitted', 'withdrawn' => $transaction->owner()->firstOrFail(),
+            'accepted', 'rejected' => $transaction->borrower()->firstOrFail(),
+        };
+        $actor = match ($action) {
+            'submitted', 'withdrawn' => $extension->proposer()->firstOrFail(),
+            'accepted', 'rejected' => $extension->respondedBy()->firstOrFail(),
+        };
+        $item = $transaction->item()->withTrashed()->firstOrFail();
+        $title = match ($action) {
+            'submitted' => 'Perpanjangan sewa diajukan',
+            'accepted' => 'Perpanjangan sewa disetujui',
+            'rejected' => 'Perpanjangan sewa ditolak',
+            'withdrawn' => 'Perpanjangan sewa ditarik',
+        };
+        $verb = match ($action) {
+            'submitted' => 'mengajukan perpanjangan sewa untuk',
+            'accepted' => 'menyetujui perpanjangan sewa untuk',
+            'rejected' => 'menolak perpanjangan sewa untuk',
+            'withdrawn' => 'menarik perpanjangan sewa untuk',
+        };
+
+        $recipient->inAppNotifications()->create([
+            'type' => 'rental_extension',
+            'title' => $title,
+            'body' => $actor->name.' '.$verb.' '.$item->title.'.',
+            'data' => [
+                'action' => $action,
+                'transaction_id' => $transaction->getKey(),
+                'extension_id' => $extension->getKey(),
+                'proposed_due_at' => $extension->proposed_due_at->toDateTimeString(),
+                'proposed_fee' => $extension->proposed_fee,
+                'actor' => [
+                    'id' => $actor->getKey(),
+                    'name' => $actor->name,
+                ],
+                'item' => [
+                    'id' => $item->getKey(),
+                    'title' => $item->title,
+                ],
+            ],
+        ]);
     }
 
     /**

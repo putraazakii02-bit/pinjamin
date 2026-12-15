@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\InAppNotification;
 use App\Models\Item;
 use App\Models\Payment;
 use App\Models\RentalExtension;
@@ -54,6 +55,7 @@ class RentalExtensionPaymentApiTest extends TestCase
         $this->assertArrayHasKey('extension_id', $response->json('data'));
         $this->assertSame($extension->id, $response->json('data.extension_id'));
         $paymentId = $response->json('data.id');
+        $payment = Payment::on('mysql')->findOrFail($paymentId);
         $this->assertDatabaseHas('payments', [
             'id' => $paymentId,
             'transaction_id' => $transaction->id,
@@ -69,6 +71,16 @@ class RentalExtensionPaymentApiTest extends TestCase
             'rejection_note' => null,
             'proof_path' => null,
         ], 'mysql');
+        $item = Item::on('mysql')->withTrashed()->findOrFail($transaction->item_id);
+        $this->assertExtensionPaymentNotification(
+            $owner,
+            $borrower,
+            $transaction,
+            $extension,
+            $payment,
+            'reported',
+            $item
+        );
 
         $historyResponse = $this->actingAsToken($borrower)
             ->getJson("/api/rental-transactions/{$transaction->id}/payments")
@@ -108,6 +120,145 @@ class RentalExtensionPaymentApiTest extends TestCase
             $this->assertNotNull($payment->proof_path);
             Storage::disk('local')->assertExists($payment->proof_path);
             $this->assertSame([], Storage::disk('public')->allFiles());
+        }
+    }
+
+    public function test_extension_payment_notifications_work_for_soft_deleted_items(): void
+    {
+        Storage::fake('local');
+        [$owner, $borrower, $transaction, $extension] = $this->createFixture();
+        $item = Item::on('mysql')->findOrFail($transaction->item_id);
+        $item->delete();
+
+        $response = $this->actingAsToken($borrower)
+            ->postJson($this->paymentsEndpoint($transaction, $extension), [
+                'payment_method' => 'cash',
+            ])
+            ->assertCreated();
+        $payment = Payment::on('mysql')->findOrFail($response->json('data.id'));
+        $this->assertExtensionPaymentNotification(
+            $owner,
+            $borrower,
+            $transaction,
+            $extension,
+            $payment,
+            'reported',
+            $item
+        );
+
+        $this->actingAsToken($owner)
+            ->patchJson($this->reviewEndpoint($transaction, $extension, $payment, 'reject'), [
+                'rejection_note' => 'Proof needs correction.',
+            ])
+            ->assertOk();
+        $payment->refresh();
+        $this->assertExtensionPaymentNotification(
+            $borrower,
+            $owner,
+            $transaction,
+            $extension,
+            $payment,
+            'rejected',
+            $item
+        );
+
+        $retryResponse = $this->actingAsToken($borrower)
+            ->postJson($this->paymentsEndpoint($transaction, $extension), [
+                'payment_method' => 'cash',
+            ])
+            ->assertCreated();
+        $retryPayment = Payment::on('mysql')->findOrFail($retryResponse->json('data.id'));
+        $this->assertExtensionPaymentNotification(
+            $owner,
+            $borrower,
+            $transaction,
+            $extension,
+            $retryPayment,
+            'reported',
+            $item
+        );
+
+        $this->actingAsToken($owner)
+            ->patchJson($this->reviewEndpoint($transaction, $extension, $retryPayment, 'confirm'))
+            ->assertOk();
+        $retryPayment->refresh();
+        $this->assertExtensionPaymentNotification(
+            $borrower,
+            $owner,
+            $transaction,
+            $extension,
+            $retryPayment,
+            'confirmed',
+            $item
+        );
+        $this->assertSame(
+            4,
+            InAppNotification::on('mysql')
+                ->where('type', 'payment')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->where('data->extension_id', $extension->getKey())
+                ->count()
+        );
+    }
+
+    public function test_extension_payment_notification_failure_rolls_back_each_action(): void
+    {
+        $this->withoutExceptionHandling();
+
+        foreach (['reported', 'confirmed', 'rejected'] as $action) {
+            [$owner, $borrower, $transaction, $extension] = $this->createFixture();
+            $payment = $action === 'reported'
+                ? null
+                : $this->createPayment($transaction, $extension, 'reported');
+            $originalDueAt = $transaction->due_at->toDateTimeString();
+            $eventName = 'eloquent.creating: '.InAppNotification::class;
+
+            Event::listen($eventName, static function (): void {
+                throw new RuntimeException('Simulated Extension Payment notification failure.');
+            });
+
+            try {
+                if ($action === 'reported') {
+                    $this->actingAsToken($borrower)
+                        ->postJson($this->paymentsEndpoint($transaction, $extension), [
+                            'payment_method' => 'cash',
+                        ]);
+                } else {
+                    $this->actingAsToken($owner)
+                        ->patchJson($this->reviewEndpoint(
+                            $transaction,
+                            $extension,
+                            $payment,
+                            $action === 'confirmed' ? 'confirm' : 'reject'
+                        ));
+                }
+                $this->fail('Expected the notification creation failure to escape the request.');
+            } catch (RuntimeException $exception) {
+                $this->assertSame(
+                    'Simulated Extension Payment notification failure.',
+                    $exception->getMessage()
+                );
+            } finally {
+                Event::forget($eventName);
+            }
+
+            $this->assertNoExtensionPaymentNotifications($transaction, $extension);
+            if ($action === 'reported') {
+                $this->assertSame(
+                    0,
+                    Payment::on('mysql')
+                        ->where('transaction_id', $transaction->getKey())
+                        ->where('extension_id', $extension->getKey())
+                        ->where('payment_type', 'extension_fee')
+                        ->count()
+                );
+            } else {
+                $payment->refresh();
+                $transaction->refresh();
+                $this->assertSame('reported', $payment->payment_status);
+                $this->assertSame($originalDueAt, $transaction->due_at->toDateTimeString());
+                $this->assertSame('active', $transaction->status);
+            }
         }
     }
 
@@ -299,6 +450,7 @@ class RentalExtensionPaymentApiTest extends TestCase
                     ->where('extension_id', $extension->id)
                     ->count()
             );
+            $this->assertNoExtensionPaymentNotifications($transaction, $extension);
         }
     }
 
@@ -307,7 +459,7 @@ class RentalExtensionPaymentApiTest extends TestCase
         [$owner, $borrower, $transaction, $extension] = $this->createFixture();
         $rejectedPayment = $this->createPayment($transaction, $extension, 'rejected');
 
-        $this->actingAsToken($borrower)
+        $response = $this->actingAsToken($borrower)
             ->postJson($this->paymentsEndpoint($transaction, $extension), [
                 'payment_method' => 'cash',
                 'amount' => '1.00',
@@ -321,6 +473,17 @@ class RentalExtensionPaymentApiTest extends TestCase
                 ->where('transaction_id', $transaction->id)
                 ->where('extension_id', $extension->id)
                 ->count()
+        );
+        $payment = Payment::on('mysql')->findOrFail($response->json('data.id'));
+        $item = Item::on('mysql')->withTrashed()->findOrFail($transaction->item_id);
+        $this->assertExtensionPaymentNotification(
+            $owner,
+            $borrower,
+            $transaction,
+            $extension,
+            $payment,
+            'reported',
+            $item
         );
         $this->assertDatabaseHas('payments', [
             'id' => $rejectedPayment->id,
@@ -415,6 +578,16 @@ class RentalExtensionPaymentApiTest extends TestCase
         $this->assertSame($originalDailyPrice, $transaction->agreed_daily_price);
         $this->assertSame($originalTotalPrice, $transaction->total_price);
         $this->assertSame('accepted', $extension->status);
+        $item = Item::on('mysql')->withTrashed()->findOrFail($transaction->item_id);
+        $this->assertExtensionPaymentNotification(
+            $borrower,
+            $owner,
+            $transaction,
+            $extension,
+            $payment,
+            'confirmed',
+            $item
+        );
     }
 
     public function test_overdue_transaction_becomes_active_when_extension_due_date_is_future(): void
@@ -584,6 +757,7 @@ class RentalExtensionPaymentApiTest extends TestCase
 
             $payment->refresh();
             $this->assertSame($paymentStatus, $payment->payment_status);
+            $this->assertNoExtensionPaymentNotifications($transaction, $extension);
         }
     }
 
@@ -649,6 +823,16 @@ class RentalExtensionPaymentApiTest extends TestCase
             $this->assertSame($originalOverdueAt, $transaction->overdue_at->toDateTimeString());
             $this->assertSame('overdue', $transaction->status);
             $this->assertSame('accepted', $extension->status);
+            $item = Item::on('mysql')->withTrashed()->findOrFail($transaction->item_id);
+            $this->assertExtensionPaymentNotification(
+                $borrower,
+                $owner,
+                $transaction,
+                $extension,
+                $payment,
+                'rejected',
+                $item
+            );
         }
     }
 
@@ -761,6 +945,91 @@ class RentalExtensionPaymentApiTest extends TestCase
                 ->count()
         );
         $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    private function assertExtensionPaymentNotification(
+        User $recipient,
+        User $actor,
+        RentalTransaction $transaction,
+        RentalExtension $extension,
+        Payment $payment,
+        string $action,
+        Item $item
+    ): void {
+        $notifications = InAppNotification::on('mysql')
+            ->where('type', 'payment')
+            ->where('data->transaction_id', $transaction->getKey())
+            ->where('data->extension_id', $extension->getKey())
+            ->where('data->payment_id', $payment->getKey())
+            ->where('data->action', $action)
+            ->get();
+        $this->assertCount(1, $notifications);
+
+        $notification = $notifications->firstOrFail();
+        $title = match ($action) {
+            'reported' => 'Pembayaran dilaporkan',
+            'confirmed' => 'Pembayaran dikonfirmasi',
+            'rejected' => 'Pembayaran ditolak',
+        };
+        $verb = match ($action) {
+            'reported' => 'melaporkan pembayaran biaya perpanjangan untuk',
+            'confirmed' => 'mengonfirmasi pembayaran biaya perpanjangan untuk',
+            'rejected' => 'menolak pembayaran biaya perpanjangan untuk',
+        };
+
+        $this->assertSame((string) $recipient->getKey(), (string) $notification->user_id);
+        $this->assertSame($title, $notification->title);
+        $this->assertSame($actor->name.' '.$verb.' '.$item->title.'.', $notification->body);
+        $this->assertSame($action, $notification->data['action']);
+        $this->assertSame(
+            (string) $transaction->getKey(),
+            (string) $notification->data['transaction_id']
+        );
+        $this->assertSame(
+            (string) $extension->getKey(),
+            (string) $notification->data['extension_id']
+        );
+        $this->assertSame(
+            (string) $payment->getKey(),
+            (string) $notification->data['payment_id']
+        );
+        $this->assertSame('extension_fee', $notification->data['payment_type']);
+        $this->assertSame($payment->payment_method, $notification->data['payment_method']);
+        $this->assertSame((string) $payment->amount, (string) $notification->data['amount']);
+        $this->assertSame(
+            (string) $actor->getKey(),
+            (string) $notification->data['actor']['id']
+        );
+        $this->assertSame($actor->name, $notification->data['actor']['name']);
+        $this->assertSame((string) $item->getKey(), (string) $notification->data['item']['id']);
+        $this->assertSame($item->title, $notification->data['item']['title']);
+        $this->assertNull($notification->read_at);
+        $this->assertSame(
+            0,
+            InAppNotification::on('mysql')
+                ->where('user_id', $actor->getKey())
+                ->where('type', 'payment')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->where('data->extension_id', $extension->getKey())
+                ->where('data->payment_id', $payment->getKey())
+                ->where('data->action', $action)
+                ->count()
+        );
+    }
+
+    private function assertNoExtensionPaymentNotifications(
+        RentalTransaction $transaction,
+        RentalExtension $extension
+    ): void {
+        $this->assertSame(
+            0,
+            InAppNotification::on('mysql')
+                ->where('type', 'payment')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->where('data->extension_id', $extension->getKey())
+                ->where('data->payment_type', 'extension_fee')
+                ->count()
+        );
     }
 
     private function createFixture(
