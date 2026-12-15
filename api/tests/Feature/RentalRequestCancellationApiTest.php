@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Category;
 use App\Models\Conversation;
+use App\Models\InAppNotification;
 use App\Models\Item;
 use App\Models\Message;
 use App\Models\RentalNegotiation;
@@ -66,6 +67,43 @@ class RentalRequestCancellationApiTest extends TestCase
             'status' => 'cancelled',
         ], 'mysql');
         $this->assertConversationClosedAndHistoryPreserved($conversationSnapshot);
+
+        $notifications = InAppNotification::on('mysql')
+            ->where('user_id', $owner->id)
+            ->where('type', 'rental_request_cancelled')
+            ->where('data->rental_request_id', $request->id)
+            ->get();
+        $this->assertCount(1, $notifications);
+        $notification = $notifications->firstOrFail();
+        $this->assertSame('Permintaan sewa dibatalkan', $notification->title);
+        $this->assertSame(
+            $borrower->name.' membatalkan permintaan sewa untuk '.$item->title.'.',
+            $notification->body
+        );
+        $this->assertSame($request->id, $notification->data['rental_request_id']);
+        $this->assertSame($borrower->id, $notification->data['borrower']['id']);
+        $this->assertSame($item->id, $notification->data['item']['id']);
+        $this->assertNull($notification->read_at);
+        $this->assertSame(
+            0,
+            InAppNotification::on('mysql')
+                ->where('user_id', $borrower->id)
+                ->where('type', 'rental_request_cancelled')
+                ->where('data->rental_request_id', $request->id)
+                ->count()
+        );
+
+        $this->actingAsToken($borrower)
+            ->patchJson($this->cancelEndpoint($request))
+            ->assertConflict();
+        $this->assertSame(
+            1,
+            InAppNotification::on('mysql')
+                ->where('user_id', $owner->id)
+                ->where('type', 'rental_request_cancelled')
+                ->where('data->rental_request_id', $request->id)
+                ->count()
+        );
     }
 
     public function test_borrower_can_cancel_negotiating_request(): void
@@ -355,6 +393,35 @@ class RentalRequestCancellationApiTest extends TestCase
         $this->assertSame('pending', $request->status);
         $this->assertNull($request->cancelled_at);
         $this->assertSame('pending', $negotiation->status);
+    }
+
+    public function test_notification_creation_failure_rolls_back_cancellation(): void
+    {
+        [$owner, $borrower, $item, $request, $negotiation] = $this->createRequestWithOffer();
+        $eventName = 'eloquent.created: '.InAppNotification::class;
+
+        Event::listen($eventName, static function (): void {
+            throw new RuntimeException('Simulated notification creation failure.');
+        });
+
+        try {
+            $this->actingAsToken($borrower)
+                ->patchJson($this->cancelEndpoint($request))
+                ->assertInternalServerError();
+        } finally {
+            Event::forget($eventName);
+        }
+
+        $request->refresh();
+        $negotiation->refresh();
+        $this->assertSame('pending', $request->status);
+        $this->assertNull($request->cancelled_at);
+        $this->assertSame('pending', $negotiation->status);
+        $this->assertDatabaseMissing('notifications', [
+            'user_id' => $owner->id,
+            'type' => 'rental_request_cancelled',
+            'data->rental_request_id' => $request->id,
+        ], 'mysql');
     }
 
     private function assertStatusCannotBeCancelled(string $status): void

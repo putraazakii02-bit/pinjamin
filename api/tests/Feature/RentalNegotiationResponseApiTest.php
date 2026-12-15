@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Category;
 use App\Models\Conversation;
+use App\Models\InAppNotification;
 use App\Models\Item;
 use App\Models\Message;
 use App\Models\RentalNegotiation;
@@ -81,13 +82,33 @@ class RentalNegotiationResponseApiTest extends TestCase
             'id' => $request->id,
             'status' => 'accepted',
         ], 'mysql');
+        $this->assertNegotiationNotification(
+            $borrower,
+            $owner,
+            $request,
+            $item,
+            $negotiation,
+            'accepted'
+        );
+
+        $this->actingAsToken($owner)
+            ->patchJson($this->acceptEndpoint($request, $negotiation))
+            ->assertConflict();
+        $this->assertNegotiationNotification(
+            $borrower,
+            $owner,
+            $request,
+            $item,
+            $negotiation,
+            'accepted'
+        );
     }
 
     public function test_owner_can_counter_initial_offer(): void
     {
         [$owner, $borrower, $item, $request, $negotiation] = $this->createPendingOffer();
 
-        $this->actingAsToken($owner)
+        $response = $this->actingAsToken($owner)
             ->patchJson(
                 $this->counterEndpoint($request, $negotiation),
                 $this->counterPayload(27.75, 25)
@@ -105,8 +126,70 @@ class RentalNegotiationResponseApiTest extends TestCase
             'proposer_id' => $owner->id,
             'status' => 'pending',
         ], 'mysql');
+        $counterId = $response->json('data.negotiations.1.id');
+        $counterOffer = RentalNegotiation::on('mysql')->findOrFail($counterId);
+        $this->assertNegotiationNotification(
+            $borrower,
+            $owner,
+            $request,
+            $item,
+            $counterOffer,
+            'countered'
+        );
+
+        $this->actingAsToken($owner)
+            ->patchJson(
+                $this->counterEndpoint($request, $negotiation),
+                $this->counterPayload(27.75, 25)
+            )
+            ->assertNotFound();
+        $this->assertNegotiationNotification(
+            $borrower,
+            $owner,
+            $request,
+            $item,
+            $counterOffer,
+            'countered'
+        );
+
         $this->assertDatabaseMissing('rental_transactions', [
             'request_id' => $request->id,
+        ], 'mysql');
+    }
+
+    public function test_notification_creation_failure_rolls_back_counter_offer(): void
+    {
+        [$owner, $borrower, $item, $request, $negotiation] = $this->createPendingOffer();
+        $eventName = 'eloquent.created: '.InAppNotification::class;
+
+        Event::listen($eventName, static function (): void {
+            throw new RuntimeException('Simulated notification creation failure.');
+        });
+
+        try {
+            $this->counterAs($owner, $request, $negotiation, 27.75, 25)
+                ->assertInternalServerError();
+        } finally {
+            Event::forget($eventName);
+        }
+
+        $this->assertDatabaseHas('rental_requests', [
+            'id' => $request->id,
+            'status' => 'pending',
+        ], 'mysql');
+        $this->assertDatabaseHas('rental_negotiations', [
+            'id' => $negotiation->id,
+            'status' => 'pending',
+        ], 'mysql');
+        $this->assertDatabaseMissing('rental_negotiations', [
+            'request_id' => $request->id,
+            'proposer_id' => $owner->id,
+            'status' => 'pending',
+        ], 'mysql');
+        $this->assertDatabaseMissing('notifications', [
+            'user_id' => $borrower->id,
+            'type' => 'rental_negotiation',
+            'data->rental_request_id' => $request->id,
         ], 'mysql');
     }
 
@@ -133,6 +216,13 @@ class RentalNegotiationResponseApiTest extends TestCase
             'id' => $negotiation->id,
             'status' => 'pending',
         ], 'mysql');
+        $this->assertSame(
+            0,
+            InAppNotification::on('mysql')
+                ->where('type', 'rental_negotiation')
+                ->where('data->rental_request_id', $request->id)
+                ->count()
+        );
     }
 
     public function test_counter_offer_starting_exactly_now_is_accepted(): void
@@ -177,6 +267,16 @@ class RentalNegotiationResponseApiTest extends TestCase
             ->patchJson($this->acceptEndpoint($request, RentalNegotiation::on('mysql')->findOrFail($counterId)))
             ->assertOk()
             ->assertJsonPath('data.status', 'accepted');
+
+        $counterOffer = RentalNegotiation::on('mysql')->findOrFail($counterId);
+        $this->assertNegotiationNotification(
+            $owner,
+            $borrower,
+            $request,
+            $item,
+            $counterOffer,
+            'accepted'
+        );
     }
 
     public function test_borrower_can_counter_owner_offer(): void
@@ -213,7 +313,31 @@ class RentalNegotiationResponseApiTest extends TestCase
         $ownerCounterId = $ownerCounter->json('data.negotiations.1.id');
         $ownerCounterNegotiation = RentalNegotiation::on('mysql')->findOrFail($ownerCounterId);
 
-        $this->counterAs($borrower, $request, $ownerCounterNegotiation, 26.50, 26)->assertOk();
+        $borrowerCounter = $this->counterAs(
+            $borrower,
+            $request,
+            $ownerCounterNegotiation,
+            26.50,
+            26
+        )->assertOk();
+
+        $borrowerCounterId = $borrowerCounter->json('data.negotiations.2.id');
+        $this->assertNegotiationNotification(
+            $borrower,
+            $owner,
+            $request,
+            $item,
+            RentalNegotiation::on('mysql')->findOrFail($ownerCounterNegotiation->id),
+            'countered'
+        );
+        $this->assertNegotiationNotification(
+            $owner,
+            $borrower,
+            $request,
+            $item,
+            RentalNegotiation::on('mysql')->findOrFail($borrowerCounterId),
+            'countered'
+        );
 
         $this->assertSame(
             3,
@@ -240,6 +364,25 @@ class RentalNegotiationResponseApiTest extends TestCase
             'id' => $request->id,
             'status' => 'rejected',
         ], 'mysql');
+        $this->assertNegotiationNotification(
+            $borrower,
+            $owner,
+            $request,
+            $item,
+            $negotiation,
+            'rejected'
+        );
+        $this->actingAsToken($owner)
+            ->patchJson($this->rejectEndpoint($request, $negotiation))
+            ->assertConflict();
+        $this->assertNegotiationNotification(
+            $borrower,
+            $owner,
+            $request,
+            $item,
+            $negotiation,
+            'rejected'
+        );
         $this->assertConversationSnapshot($conversationSnapshot, 'closed');
     }
 
@@ -274,6 +417,11 @@ class RentalNegotiationResponseApiTest extends TestCase
         ], 'mysql');
         $this->assertDatabaseMissing('rental_transactions', [
             'request_id' => $request->id,
+        ], 'mysql');
+        $this->assertDatabaseMissing('notifications', [
+            'user_id' => $borrower->id,
+            'type' => 'rental_negotiation',
+            'data->rental_request_id' => $request->id,
         ], 'mysql');
     }
 
@@ -324,6 +472,12 @@ class RentalNegotiationResponseApiTest extends TestCase
         $this->actingAsToken($borrower)
             ->patchJson($this->acceptEndpoint($request, $negotiation))
             ->assertForbidden();
+
+        $this->assertDatabaseMissing('notifications', [
+            'user_id' => $owner->id,
+            'type' => 'rental_negotiation',
+            'data->rental_request_id' => $request->id,
+        ], 'mysql');
     }
 
     public function test_sender_cannot_counter_own_pending_offer(): void
@@ -598,6 +752,11 @@ class RentalNegotiationResponseApiTest extends TestCase
         $this->assertDatabaseMissing('rental_transactions', [
             'request_id' => $request->id,
         ], 'mysql');
+        $this->assertDatabaseMissing('notifications', [
+            'user_id' => $borrower->id,
+            'type' => 'rental_negotiation',
+            'data->rental_request_id' => $request->id,
+        ], 'mysql');
     }
 
     public function test_existing_transaction_prevents_second_acceptance(): void
@@ -692,6 +851,46 @@ class RentalNegotiationResponseApiTest extends TestCase
         $negotiation = $this->createNegotiation($request, $borrower, 'pending', 25.50, 24);
 
         return [$owner, $borrower, $item, $request, $negotiation];
+    }
+
+    private function assertNegotiationNotification(
+        User $recipient,
+        User $actor,
+        RentalRequest $request,
+        Item $item,
+        RentalNegotiation $negotiation,
+        string $action
+    ): void {
+        $notifications = InAppNotification::on('mysql')
+            ->where('type', 'rental_negotiation')
+            ->where('data->rental_request_id', $request->getKey())
+            ->get()
+            ->filter(
+                fn (InAppNotification $notification): bool => (string) $notification->data['negotiation_id']
+                    === (string) $negotiation->getKey()
+                    && $notification->data['action'] === $action
+            );
+        $this->assertCount(1, $notifications);
+
+        $notification = $notifications->firstOrFail();
+        $this->assertSame((string) $recipient->getKey(), (string) $notification->user_id);
+        $this->assertSame($action, $notification->data['action']);
+        $this->assertSame(
+            (string) $request->getKey(),
+            (string) $notification->data['rental_request_id']
+        );
+        $this->assertSame(
+            (string) $actor->getKey(),
+            (string) $notification->data['actor']['id']
+        );
+        $this->assertSame($actor->name, $notification->data['actor']['name']);
+        $this->assertSame((string) $item->getKey(), (string) $notification->data['item']['id']);
+        $this->assertSame($item->title, $notification->data['item']['title']);
+        $this->assertNull($notification->read_at);
+        $this->assertSame(
+            0,
+            $notifications->where('user_id', $actor->getKey())->count()
+        );
     }
 
     /**

@@ -355,6 +355,26 @@ class RentalRequestController extends Controller
                 ->where('status', 'active')
                 ->update(['status' => 'closed']);
 
+            $owner = User::query()
+                ->whereKey($lockedItem->owner_id)
+                ->firstOrFail();
+            $owner->inAppNotifications()->create([
+                'type' => 'rental_request_cancelled',
+                'title' => 'Permintaan sewa dibatalkan',
+                'body' => $borrower->name.' membatalkan permintaan sewa untuk '.$lockedItem->title.'.',
+                'data' => [
+                    'rental_request_id' => $lockedRequest->getKey(),
+                    'borrower' => [
+                        'id' => $borrower->getKey(),
+                        'name' => $borrower->name,
+                    ],
+                    'item' => [
+                        'id' => $lockedItem->getKey(),
+                        'title' => $lockedItem->title,
+                    ],
+                ],
+            ]);
+
             return $lockedRequest->load([
                 'negotiations' => fn ($query) => $query->orderBy('created_at')->orderBy('id'),
                 'transaction',

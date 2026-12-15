@@ -93,6 +93,17 @@ class RentalNegotiationController extends Controller
             $lockedRequest->status = 'negotiating';
             $lockedRequest->save();
 
+            $this->createNegotiationNotification(
+                $pending->proposer_id,
+                $user,
+                $lockedRequest,
+                $item,
+                $counterOffer,
+                'countered',
+                'Penawaran sewa baru',
+                $user->name.' mengirim penawaran baru untuk '.$item->title.'.'
+            );
+
             return $lockedRequest->load([
                 'negotiations' => fn ($query) => $query->orderBy('created_at')->orderBy('id'),
             ]);
@@ -196,6 +207,17 @@ class RentalNegotiationController extends Controller
             ]);
             $transaction->save();
 
+            $this->createNegotiationNotification(
+                $pending->proposer_id,
+                $user,
+                $lockedRequest,
+                $item,
+                $pending,
+                'accepted',
+                'Penawaran sewa diterima',
+                $user->name.' menerima penawaran sewa untuk '.$item->title.'.'
+            );
+
             return $lockedRequest->load([
                 'negotiations' => fn ($query) => $query->orderBy('created_at')->orderBy('id'),
                 'transaction',
@@ -261,6 +283,17 @@ class RentalNegotiationController extends Controller
                 ->where('status', 'active')
                 ->update(['status' => 'closed']);
 
+            $this->createNegotiationNotification(
+                $pending->proposer_id,
+                $user,
+                $lockedRequest,
+                $item,
+                $pending,
+                'rejected',
+                'Penawaran sewa ditolak',
+                $user->name.' menolak penawaran sewa untuk '.$item->title.'.'
+            );
+
             return $lockedRequest->load([
                 'negotiations' => fn ($query) => $query->orderBy('created_at')->orderBy('id'),
             ]);
@@ -269,6 +302,38 @@ class RentalNegotiationController extends Controller
         return (new RentalRequestResource($rentalRequest))
             ->response()
             ->setStatusCode(200);
+    }
+
+    private function createNegotiationNotification(
+        int|string $recipientId,
+        User $actor,
+        RentalRequest $rentalRequest,
+        Item $item,
+        RentalNegotiation $negotiation,
+        string $action,
+        string $title,
+        string $body
+    ): void {
+        $recipient = User::query()->whereKey($recipientId)->firstOrFail();
+
+        $recipient->inAppNotifications()->create([
+            'type' => 'rental_negotiation',
+            'title' => $title,
+            'body' => $body,
+            'data' => [
+                'action' => $action,
+                'rental_request_id' => $rentalRequest->getKey(),
+                'negotiation_id' => $negotiation->getKey(),
+                'actor' => [
+                    'id' => $actor->getKey(),
+                    'name' => $actor->name,
+                ],
+                'item' => [
+                    'id' => $item->getKey(),
+                    'title' => $item->title,
+                ],
+            ],
+        ]);
     }
 
     private function ensureNegotiationCanBeRespondedTo(

@@ -124,6 +124,25 @@ class RentalRequestApiTest extends TestCase
         $this->assertSame($borrower->name, $notification->data['borrower']['name']);
         $this->assertSame($item->id, $notification->data['item']['id']);
         $this->assertSame($item->title, $notification->data['item']['title']);
+        $this->assertNull($notification->read_at);
+
+        $this->postAs($borrower, $item)->assertConflict();
+        $this->assertSame(
+            1,
+            InAppNotification::on('mysql')
+                ->where('user_id', $owner->id)
+                ->where('type', 'rental_request')
+                ->where('data->rental_request_id', $requestId)
+                ->count()
+        );
+        $this->assertSame(
+            0,
+            InAppNotification::on('mysql')
+                ->where('user_id', $borrower->id)
+                ->where('type', 'rental_request')
+                ->where('data->rental_request_id', $requestId)
+                ->count()
+        );
     }
 
     public function test_failed_rental_request_rolls_back_owner_notification(): void
