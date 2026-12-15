@@ -33,9 +33,12 @@ class CatalogScreen extends StatefulWidget {
 }
 
 class _CatalogScreenState extends State<CatalogScreen> {
+  final _searchController = TextEditingController();
   List<CatalogItem> _items = const [];
   String? _errorMessage;
+  String? _activeSearch;
   bool _isLoading = true;
+  int _requestGeneration = 0;
 
   @override
   void initState() {
@@ -43,21 +46,33 @@ class _CatalogScreenState extends State<CatalogScreen> {
     _loadItems();
   }
 
-  Future<void> _loadItems() async {
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadItems({String? search}) async {
+    final requestGeneration = ++_requestGeneration;
+    final normalizedSearch = search?.trim();
+
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _activeSearch = normalizedSearch == null || normalizedSearch.isEmpty
+          ? null
+          : normalizedSearch;
     });
 
     try {
-      final items = await widget.authService.loadItems();
-      if (!mounted) return;
+      final items = await widget.authService.loadItems(search: _activeSearch);
+      if (!mounted || requestGeneration != _requestGeneration) return;
       setState(() {
         _items = items;
         _isLoading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || requestGeneration != _requestGeneration) return;
       setState(() {
         _errorMessage = error is AuthFailure
             ? error.message
@@ -65,6 +80,13 @@ class _CatalogScreenState extends State<CatalogScreen> {
         _isLoading = false;
       });
     }
+  }
+
+  Future<void> _searchItems() => _loadItems(search: _searchController.text);
+
+  Future<void> _clearSearch() {
+    _searchController.clear();
+    return _loadItems();
   }
 
   @override
@@ -81,6 +103,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(22, 16, 22, 10),
                 sliver: SliverToBoxAdapter(child: _buildIntro(context)),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(22, 4, 22, 10),
+                sliver: SliverToBoxAdapter(child: _buildSearch()),
               ),
               if (_isLoading)
                 const SliverFillRemaining(
@@ -271,6 +297,42 @@ class _CatalogScreenState extends State<CatalogScreen> {
     );
   }
 
+  Widget _buildSearch() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          key: const Key('catalog.searchInput'),
+          controller: _searchController,
+          maxLength: 100,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (_) => _searchItems(),
+          decoration: InputDecoration(
+            hintText: 'Cari barang',
+            prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: IconButton(
+              key: const Key('catalog.clearSearch'),
+              tooltip: 'Hapus pencarian',
+              onPressed: _clearSearch,
+              icon: const Icon(Icons.close_rounded),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          key: const Key('catalog.search'),
+          onPressed: _searchItems,
+          icon: const Icon(Icons.search_rounded),
+          label: const Text('Cari'),
+          style: FilledButton.styleFrom(
+            backgroundColor: PinjaminColors.deepInk,
+            foregroundColor: Colors.white,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildError(BuildContext context) {
     return Center(
       child: Padding(
@@ -293,7 +355,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
             const SizedBox(height: 17),
             FilledButton.icon(
               key: const Key('catalog.retry'),
-              onPressed: _loadItems,
+              onPressed: () => _loadItems(search: _activeSearch),
               icon: const Icon(Icons.refresh_rounded),
               label: const Text('Coba lagi'),
               style: FilledButton.styleFrom(
@@ -321,8 +383,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
             ),
             const SizedBox(height: 13),
             Text(
-              'Belum ada barang tersedia.',
-              key: const Key('catalog.empty'),
+              _activeSearch == null
+                  ? 'Belum ada barang tersedia.'
+                  : 'Tidak ada barang yang cocok dengan "$_activeSearch".',
+              key: _activeSearch == null
+                  ? const Key('catalog.empty')
+                  : const Key('catalog.search.empty'),
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
                 color: PinjaminColors.deepInk,

@@ -14,11 +14,28 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class ItemController extends Controller
 {
-    public function index(): AnonymousResourceCollection
+    public function index(Request $request): AnonymousResourceCollection
     {
+        $validated = $request->validate([
+            'search' => ['sometimes', 'nullable', 'string', 'max:100'],
+        ]);
+        $search = trim((string) ($validated['search'] ?? ''));
+
+        $query = Item::query()
+            ->where('listing_status', 'active');
+
+        if ($search !== '') {
+            $escapedSearch = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search);
+            $pattern = '%'.$escapedSearch.'%';
+
+            $query->where(function ($query) use ($pattern): void {
+                $query->whereRaw("LOWER(title) LIKE LOWER(?) ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(description) LIKE LOWER(?) ESCAPE '!'", [$pattern]);
+            });
+        }
+
         return ItemResource::collection(
-            Item::query()
-                ->where('listing_status', 'active')
+            $query
                 ->with(['images' => fn ($query) => $query->orderBy('sort_order')->orderBy('id')])
                 ->orderByDesc('id')
                 ->get()

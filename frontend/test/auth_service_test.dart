@@ -212,6 +212,47 @@ void main() {
       },
     );
 
+    test('encodes and trims the optional catalog search query', () async {
+      final tokenStore = MemoryTokenStore()..value = 'synthetic-catalog-token';
+      final requests = <http.Request>[];
+      final service = AuthService(
+        baseUrl: 'http://localhost:8000/api',
+        tokenStore: tokenStore,
+        client: MockClient((request) async {
+          requests.add(request);
+          return _jsonResponse({'data': <Object>[]});
+        }),
+      );
+      addTearDown(service.close);
+
+      await service.loadItems(search: '  camera & bag/100%_  ');
+
+      expect(requests.single.url.path, '/api/items');
+      expect(requests.single.url.queryParameters, {
+        'search': 'camera & bag/100%_',
+      });
+      expect(requests.single.url.query, contains('%26'));
+      expect(requests.single.url.query, contains('%25'));
+    });
+
+    test('omits an empty catalog search query', () async {
+      final requests = <http.Request>[];
+      final service = AuthService(
+        baseUrl: 'http://localhost:8000/api',
+        tokenStore: MemoryTokenStore()..value = 'synthetic-catalog-token',
+        client: MockClient((request) async {
+          requests.add(request);
+          return _jsonResponse({'data': <Object>[]});
+        }),
+      );
+      addTearDown(service.close);
+
+      await service.loadItems(search: '   ');
+
+      expect(requests.single.url.path, '/api/items');
+      expect(requests.single.url.hasQuery, isFalse);
+    });
+
     test('loads and parses item detail with the stored bearer token', () async {
       final tokenStore = MemoryTokenStore()..value = 'synthetic-detail-token';
       final requests = <http.Request>[];

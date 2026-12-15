@@ -17,7 +17,7 @@ class ItemApiTest extends TestCase
 
     public function test_guest_cannot_access_item_endpoints(): void
     {
-        $this->getJson('/api/items')->assertUnauthorized();
+        $this->getJson('/api/items?search=tool')->assertUnauthorized();
         $this->getJson('/api/my/items')->assertUnauthorized();
         $this->postJson('/api/items', [])->assertUnauthorized();
     }
@@ -27,7 +27,7 @@ class ItemApiTest extends TestCase
         $user = $this->createUser('suspended');
 
         $this->withToken($user->createToken('item-api-test')->plainTextToken)
-            ->getJson('/api/items')
+            ->getJson('/api/items?search=tool')
             ->assertForbidden()
             ->assertJsonPath('message', 'Akun tidak aktif.');
     }
@@ -37,7 +37,7 @@ class ItemApiTest extends TestCase
         $user = $this->createUser('deactivated');
 
         $this->withToken($user->createToken('item-api-test')->plainTextToken)
-            ->getJson('/api/items')
+            ->getJson('/api/items?search=tool')
             ->assertForbidden()
             ->assertJsonPath('message', 'Akun tidak aktif.');
     }
@@ -70,6 +70,149 @@ class ItemApiTest extends TestCase
 
         $this->assertNotContains($inactive->id, $ids);
         $this->assertNotContains($archived->id, $ids);
+    }
+
+    public function test_catalog_search_matches_partial_title_or_description_case_insensitively(): void
+    {
+        $user = $this->createUser();
+        $category = $this->createCategory();
+        $titleMatch = $this->createItem($this->createUser(), $category);
+        $titleMatch->title = 'Vintage Camera Bag';
+        $titleMatch->save();
+        $descriptionMatch = $this->createItem($this->createUser(), $category);
+        $descriptionMatch->description = 'A CAMERA for travel.';
+        $descriptionMatch->save();
+        $this->createItem($this->createUser(), $category)->update([
+            'title' => 'Tripod',
+            'description' => 'For a phone.',
+        ]);
+
+        $response = $this->withToken($user->createToken('item-api-test')->plainTextToken)
+            ->getJson('/api/items?search='.rawurlencode('  cAmErA  '))
+            ->assertOk();
+
+        $this->assertSame(
+            [$descriptionMatch->id, $titleMatch->id],
+            collect($response->json('data'))->pluck('id')->all()
+        );
+    }
+
+    public function test_catalog_search_treats_like_wildcards_as_literal_characters(): void
+    {
+        $user = $this->createUser();
+        $category = $this->createCategory();
+        $percentMatch = $this->createItem($this->createUser(), $category);
+        $percentMatch->title = 'Camera 50% off';
+        $percentMatch->save();
+        $underscoreMatch = $this->createItem($this->createUser(), $category);
+        $underscoreMatch->title = 'Camera_Tripod';
+        $underscoreMatch->save();
+        $this->createItem($this->createUser(), $category)->update([
+            'title' => 'Camera 500 off',
+        ]);
+        $this->createItem($this->createUser(), $category)->update([
+            'title' => 'CameraXTripod',
+        ]);
+        $token = $user->createToken('item-api-test')->plainTextToken;
+
+        $percentResponse = $this->withToken($token)
+            ->getJson('/api/items?search=%25')
+            ->assertOk();
+        $underscoreResponse = $this->withToken($token)
+            ->getJson('/api/items?search=%5F')
+            ->assertOk();
+
+        $this->assertSame(
+            [$percentMatch->id],
+            collect($percentResponse->json('data'))->pluck('id')->all()
+        );
+        $this->assertSame(
+            [$underscoreMatch->id],
+            collect($underscoreResponse->json('data'))->pluck('id')->all()
+        );
+    }
+
+    public function test_search_keeps_active_listing_and_soft_delete_filters_grouped(): void
+    {
+        $user = $this->createUser();
+        $category = $this->createCategory(false);
+        $activeTitle = $this->createItem($this->createUser(), $category);
+        $activeTitle->title = 'Searchable active title';
+        $activeTitle->save();
+        $activeDescription = $this->createItem($this->createUser(), $category);
+        $activeDescription->description = 'Searchable active description';
+        $activeDescription->save();
+        $this->createItem($this->createUser(), $category, 'inactive')->update([
+            'title' => 'Searchable inactive title',
+        ]);
+        $this->createItem($this->createUser(), $category, 'archived')->update([
+            'description' => 'Searchable archived description',
+        ]);
+        $deleted = $this->createItem($this->createUser(), $category);
+        $deleted->title = 'Searchable deleted title';
+        $deleted->save();
+        $deleted->delete();
+
+        $response = $this->withToken($user->createToken('item-api-test')->plainTextToken)
+            ->getJson('/api/items?search=Searchable')
+            ->assertOk();
+
+        $this->assertSame(
+            [$activeDescription->id, $activeTitle->id],
+            collect($response->json('data'))->pluck('id')->all()
+        );
+    }
+
+    public function test_missing_and_blank_search_return_the_normal_catalog(): void
+    {
+        $user = $this->createUser();
+        $active = $this->createItem($this->createUser(), $this->createCategory());
+        $this->createItem($this->createUser(), $this->createCategory(), 'inactive');
+        $token = $user->createToken('item-api-test')->plainTextToken;
+
+        $withoutSearch = $this->withToken($token)->getJson('/api/items')->assertOk();
+        $withEmptySearch = $this->withToken($token)->getJson('/api/items?search=')->assertOk();
+        $withWhitespaceSearch = $this->withToken($token)
+            ->getJson('/api/items?search=%20%20')
+            ->assertOk();
+
+        $expectedIds = [$active->id];
+        $this->assertSame($expectedIds, collect($withoutSearch->json('data'))->pluck('id')->all());
+        $this->assertSame($expectedIds, collect($withEmptySearch->json('data'))->pluck('id')->all());
+        $this->assertSame($expectedIds, collect($withWhitespaceSearch->json('data'))->pluck('id')->all());
+    }
+
+    public function test_search_validation_rejects_non_strings_and_values_over_100_characters(): void
+    {
+        $user = $this->createUser();
+        $token = $user->createToken('item-api-test')->plainTextToken;
+
+        $this->withToken($token)
+            ->getJson('/api/items?search='.rawurlencode(str_repeat('a', 100)))
+            ->assertOk();
+        $this->withToken($token)
+            ->getJson('/api/items?search='.rawurlencode(str_repeat('a', 101)))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['search']);
+        $this->withToken($token)
+            ->getJson('/api/items?search%5B%5D=tool')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['search']);
+    }
+
+    public function test_search_text_is_bound_as_a_literal_value(): void
+    {
+        $user = $this->createUser();
+        $this->createItem($this->createUser(), $this->createCategory())->update([
+            'title' => 'A normal listing',
+            'description' => 'No matching phrase.',
+        ]);
+
+        $response = $this->withToken($user->createToken('item-api-test')->plainTextToken)
+            ->getJson('/api/items?search='.rawurlencode("%' OR 1=1 --"))
+            ->assertOk();
+
+        $this->assertSame([], $response->json('data'));
     }
 
     public function test_owner_list_contains_all_statuses_but_not_other_users_items(): void

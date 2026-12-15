@@ -80,6 +80,138 @@ void main() {
     expect(find.byKey(const Key('catalog.empty')), findsOneWidget);
     expect(requestCount, 2);
   });
+
+  testWidgets(
+    'searches with the button and clear restores the normal catalog',
+    (tester) async {
+      final requests = <http.Request>[];
+      final service = _service(
+        MockClient((request) async {
+          requests.add(request);
+          final search = request.url.queryParameters['search'];
+          if (search == null) {
+            return _itemResponse(title: 'Normal catalog item');
+          }
+          return _itemResponse(title: 'Search result');
+        }),
+      );
+      addTearDown(service.close);
+
+      await tester.pumpWidget(_catalogApp(service));
+      await tester.pumpAndSettle();
+      expect(find.text('Normal catalog item'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('catalog.searchInput')),
+        '  camera & bag/one?  ',
+      );
+      await tester.tap(find.byKey(const Key('catalog.search')));
+      await tester.pumpAndSettle();
+
+      expect(requests[1].url.queryParameters, {'search': 'camera & bag/one?'});
+      expect(find.text('Search result'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('catalog.clearSearch')));
+      await tester.pumpAndSettle();
+
+      expect(requests.last.url.hasQuery, isFalse);
+      expect(find.text('Normal catalog item'), findsOneWidget);
+    },
+  );
+
+  testWidgets('submits catalog search when the user presses Enter', (
+    tester,
+  ) async {
+    final requests = <http.Request>[];
+    final service = _service(
+      MockClient((request) async {
+        requests.add(request);
+        return _jsonResponse({'data': <Object>[]});
+      }),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(_catalogApp(service));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('catalog.searchInput')),
+      'tripod',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+
+    expect(requests.last.url.queryParameters, {'search': 'tripod'});
+  });
+
+  testWidgets('shows a search-specific empty state for no matches', (
+    tester,
+  ) async {
+    final service = _service(
+      MockClient((request) async => _jsonResponse({'data': <Object>[]})),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(_catalogApp(service));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('catalog.searchInput')),
+      'unmatched item',
+    );
+    await tester.tap(find.byKey(const Key('catalog.search')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('catalog.search.empty')), findsOneWidget);
+    expect(
+      find.text('Tidak ada barang yang cocok dengan "unmatched item".'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('ignores stale search responses after a newer search completes', (
+    tester,
+  ) async {
+    final firstResponse = Completer<http.Response>();
+    final secondResponse = Completer<http.Response>();
+    final service = _service(
+      MockClient((request) {
+        switch (request.url.queryParameters['search']) {
+          case 'first':
+            return firstResponse.future;
+          case 'second':
+            return secondResponse.future;
+          default:
+            return Future.value(_jsonResponse({'data': <Object>[]}));
+        }
+      }),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(_catalogApp(service));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('catalog.searchInput')),
+      'first',
+    );
+    await tester.tap(find.byKey(const Key('catalog.search')));
+    await tester.pump();
+
+    await tester.enterText(
+      find.byKey(const Key('catalog.searchInput')),
+      'second',
+    );
+    await tester.tap(find.byKey(const Key('catalog.search')));
+    await tester.pump();
+
+    secondResponse.complete(_itemResponse(title: 'Latest result', id: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('Latest result'), findsOneWidget);
+
+    firstResponse.complete(_itemResponse(title: 'Stale result', id: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Latest result'), findsOneWidget);
+    expect(find.text('Stale result'), findsNothing);
+  });
 }
 
 Widget _catalogApp(AuthService service) {
@@ -106,6 +238,27 @@ http.Response _jsonResponse(Object body, {int statusCode = 200}) {
     statusCode,
     headers: const {'content-type': 'application/json'},
   );
+}
+
+http.Response _itemResponse({required String title, int id = 27}) {
+  return _jsonResponse({
+    'data': [
+      {
+        'id': id,
+        'owner_id': 9,
+        'category_id': 3,
+        'title': title,
+        'description': 'Catalog test description.',
+        'daily_price': '25000.00',
+        'item_condition': 'like_new',
+        'condition_notes': null,
+        'listing_status': 'active',
+        'created_at': '2026-12-10T09:00:00.000000Z',
+        'updated_at': '2026-12-10T09:00:00.000000Z',
+        'images': <Object>[],
+      },
+    ],
+  });
 }
 
 class _CatalogTokenStore implements SessionTokenStore {

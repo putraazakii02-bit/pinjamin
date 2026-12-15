@@ -1269,13 +1269,20 @@ class AuthService {
     return user;
   }
 
-  Future<List<CatalogItem>> loadItems() async {
+  Future<List<CatalogItem>> loadItems({String? search}) async {
     final token = _activeToken ?? await _tokenStore.read();
     if (token == null || token.isEmpty) {
       throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
     }
 
-    final response = await _send('GET', '/items', token: token);
+    final normalizedSearch = search?.trim();
+    final path = normalizedSearch == null || normalizedSearch.isEmpty
+        ? '/items'
+        : Uri(
+            path: '/items',
+            queryParameters: {'search': normalizedSearch},
+          ).toString();
+    final response = await _send('GET', path, token: token);
     if (response.statusCode != 200) {
       throw _failureForStatus(response.statusCode);
     }
