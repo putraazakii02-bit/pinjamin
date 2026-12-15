@@ -277,6 +277,10 @@ void main() {
         if (request.url.path == '/api/items') {
           return _jsonResponse({'data': <Object>[]});
         }
+        if (request.url.path == '/api/notifications') {
+          expect(role, 'admin');
+          return _jsonResponse({'data': <Object>[]});
+        }
         if (request.url.path == '/api/admin/categories') {
           expect(role, 'admin');
           return _jsonResponse({
@@ -291,11 +295,37 @@ void main() {
     addTearDown(adminService.close);
     await tester.pumpWidget(_flow(adminService));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('catalog.bottomNavigation')), findsNothing);
     expect(find.byKey(const Key('catalog.adminCategories')), findsOneWidget);
+    expect(find.byKey(const Key('catalog.notifications')), findsOneWidget);
+    expect(find.byKey(const Key('catalog.profile')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('catalog.notifications')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byKey(const Key('notifications.title')), findsOneWidget);
+    expect(find.byKey(const Key('notifications.empty')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('notifications.back')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(const Key('catalog.adminCategories')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('catalog.profile')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(const Key('profile.logout')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('profile.back')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(const Key('catalog.adminCategories')), findsOneWidget);
+
     await tester.tap(find.byKey(const Key('catalog.adminCategories')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('adminCategories.title')), findsOneWidget);
     expect(find.text('Audio'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('adminCategories.back')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('catalog.adminCategories')), findsOneWidget);
 
     final studentService = await makeFlowService('student');
     addTearDown(studentService.close);
@@ -303,6 +333,8 @@ void main() {
     await tester.pumpWidget(_flow(studentService));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('catalog.adminCategories')), findsNothing);
+    expect(find.byKey(const Key('catalog.bottomNavigation')), findsOneWidget);
+    expect(find.byKey(const Key('catalog.notifications')), findsOneWidget);
 
     await tester.pumpWidget(
       MaterialApp(

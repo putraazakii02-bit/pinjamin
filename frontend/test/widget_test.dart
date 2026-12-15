@@ -132,6 +132,7 @@ void main() {
 
     expect(find.text('Jelajahi barang'), findsOneWidget);
     expect(find.text('Kamera Analog'), findsOneWidget);
+    expect(find.byKey(const Key('catalog.bottomNavigation')), findsOneWidget);
     expect(find.byKey(const Key('catalog.profile')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('catalog.item.27.open')));

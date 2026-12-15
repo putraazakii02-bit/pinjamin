@@ -130,28 +130,84 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   child: _buildEmptyState(context),
                 )
               else
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 26),
-                  sliver: SliverList.separated(
-                    itemCount: _items.length,
-                    itemBuilder: (context, index) => _CatalogItemCard(
-                      item: _items[index],
-                      authService: widget.authService,
-                      index: index,
-                      onTap: () => widget.onOpenItem(_items[index].id),
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    key: const Key('catalog.items.horizontal'),
+                    height: 326,
+                    child: ListView.separated(
+                      primary: false,
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+                      itemCount: _items.length,
+                      itemBuilder: (context, index) => _CatalogItemCard(
+                        item: _items[index],
+                        authService: widget.authService,
+                        index: index,
+                        onTap: () => widget.onOpenItem(_items[index].id),
+                      ),
+                      separatorBuilder: (context, index) =>
+                          const SizedBox(width: 12),
                     ),
-                    separatorBuilder: (context, index) =>
-                        const SizedBox(height: 15),
                   ),
                 ),
             ],
           ),
         ),
       ),
+      bottomNavigationBar: widget.onOpenMyItems == null
+          ? null
+          : NavigationBar(
+              key: const Key('catalog.bottomNavigation'),
+              height: 74,
+              backgroundColor: Colors.white.withValues(alpha: 0.96),
+              indicatorColor: PinjaminColors.powderBlue.withValues(alpha: 0.45),
+              selectedIndex: 0,
+              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+              onDestinationSelected: _openStudentDestination,
+              destinations: [
+                const NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home_rounded),
+                  label: 'Katalog',
+                ),
+                NavigationDestination(
+                  key: const Key('catalog.myItems'),
+                  icon: const Icon(Icons.inventory_2_outlined),
+                  selectedIcon: const Icon(Icons.inventory_2_rounded),
+                  label: 'Barang Saya',
+                ),
+                NavigationDestination(
+                  key: const Key('catalog.rentalRequests'),
+                  icon: const Icon(Icons.receipt_long_outlined),
+                  selectedIcon: const Icon(Icons.receipt_long_rounded),
+                  label: 'Pengajuan',
+                ),
+                NavigationDestination(
+                  key: const Key('catalog.rentalTransactions'),
+                  icon: const Icon(Icons.swap_horiz_rounded),
+                  selectedIcon: const Icon(Icons.swap_horiz_rounded),
+                  label: 'Transaksi',
+                ),
+                NavigationDestination(
+                  key: const Key('catalog.profile'),
+                  icon: const Icon(Icons.person_outline_rounded),
+                  selectedIcon: const Icon(Icons.person_rounded),
+                  label: 'Akun',
+                ),
+              ],
+            ),
     );
   }
 
+  void _openStudentDestination(int index) {
+    if (index == 1) widget.onOpenMyItems?.call();
+    if (index == 2) widget.onOpenRentalRequests?.call();
+    if (index == 3) widget.onOpenRentalTransactions?.call();
+    if (index == 4) widget.onOpenProfile();
+  }
+
   Widget _buildHeader(BuildContext context) {
+    final isStudent = widget.onOpenMyItems != null;
     return Column(
       children: [
         Row(
@@ -166,27 +222,35 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 ),
               ),
             ),
-            TextButton.icon(
-              key: const Key('catalog.profile'),
-              onPressed: widget.onOpenProfile,
-              icon: const Icon(Icons.person_outline_rounded, size: 19),
-              label: const Text('Profil'),
-              style: TextButton.styleFrom(
-                foregroundColor: PinjaminColors.deepInk,
-                backgroundColor: Colors.white.withValues(alpha: 0.72),
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+            if (widget.onOpenNotifications != null)
+              IconButton(
+                key: const Key('catalog.notifications'),
+                tooltip: 'Notifikasi',
+                onPressed: widget.onOpenNotifications,
+                icon: const Icon(Icons.notifications_none_rounded),
+                color: PinjaminColors.deepInk,
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.white.withValues(alpha: 0.72),
                 ),
               ),
-            ),
+            if (!isStudent)
+              TextButton.icon(
+                key: const Key('catalog.profile'),
+                onPressed: widget.onOpenProfile,
+                icon: const Icon(Icons.person_outline_rounded, size: 19),
+                label: const Text('Akun'),
+                style: TextButton.styleFrom(
+                  foregroundColor: PinjaminColors.deepInk,
+                  backgroundColor: Colors.white.withValues(alpha: 0.72),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
           ],
         ),
-        if (widget.onOpenMyItems != null ||
-            widget.onOpenNotifications != null ||
-            widget.onOpenRentalRequests != null ||
-            widget.onOpenRentalTransactions != null ||
-            widget.onOpenAdminCategories != null)
+        if (widget.onOpenAdminCategories != null)
           Align(
             alignment: Alignment.centerRight,
             child: Padding(
@@ -194,84 +258,20 @@ class _CatalogScreenState extends State<CatalogScreen> {
               child: Wrap(
                 spacing: 8,
                 children: [
-                  if (widget.onOpenMyItems != null)
-                    TextButton.icon(
-                      key: const Key('catalog.myItems'),
-                      onPressed: widget.onOpenMyItems,
-                      icon: const Icon(Icons.inventory_2_outlined, size: 18),
-                      label: const Text('Barang Saya'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: PinjaminColors.deepInk,
-                        backgroundColor: Colors.white.withValues(alpha: 0.72),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
+                  TextButton.icon(
+                    key: const Key('catalog.adminCategories'),
+                    onPressed: widget.onOpenAdminCategories,
+                    icon: const Icon(Icons.category_outlined, size: 18),
+                    label: const Text('Kelola kategori'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: PinjaminColors.deepInk,
+                      backgroundColor: Colors.white.withValues(alpha: 0.72),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                  if (widget.onOpenNotifications != null)
-                    TextButton.icon(
-                      key: const Key('catalog.notifications'),
-                      onPressed: widget.onOpenNotifications,
-                      icon: const Icon(
-                        Icons.notifications_none_rounded,
-                        size: 18,
-                      ),
-                      label: const Text('Notifikasi'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: PinjaminColors.deepInk,
-                        backgroundColor: Colors.white.withValues(alpha: 0.72),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                    ),
-                  if (widget.onOpenRentalRequests != null)
-                    TextButton.icon(
-                      key: const Key('catalog.rentalRequests'),
-                      onPressed: widget.onOpenRentalRequests,
-                      icon: const Icon(Icons.receipt_long_outlined, size: 18),
-                      label: const Text('Pengajuan'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: PinjaminColors.deepInk,
-                        backgroundColor: Colors.white.withValues(alpha: 0.72),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                    ),
-                  if (widget.onOpenRentalTransactions != null)
-                    TextButton.icon(
-                      key: const Key('catalog.rentalTransactions'),
-                      onPressed: widget.onOpenRentalTransactions,
-                      icon: const Icon(Icons.receipt_long_rounded, size: 18),
-                      label: const Text('Transaksi'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: PinjaminColors.deepInk,
-                        backgroundColor: Colors.white.withValues(alpha: 0.72),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                    ),
-                  if (widget.onOpenAdminCategories != null)
-                    TextButton.icon(
-                      key: const Key('catalog.adminCategories'),
-                      onPressed: widget.onOpenAdminCategories,
-                      icon: const Icon(Icons.category_outlined, size: 18),
-                      label: const Text('Kelola kategori'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: PinjaminColors.deepInk,
-                        backgroundColor: Colors.white.withValues(alpha: 0.72),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                    ),
+                  ),
                 ],
               ),
             ),
@@ -299,38 +299,22 @@ class _CatalogScreenState extends State<CatalogScreen> {
   }
 
   Widget _buildSearch() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextField(
-          key: const Key('catalog.searchInput'),
-          controller: _searchController,
-          maxLength: 100,
-          textInputAction: TextInputAction.search,
-          onSubmitted: (_) => _searchItems(),
-          decoration: InputDecoration(
-            hintText: 'Cari barang',
-            prefixIcon: const Icon(Icons.search_rounded),
-            suffixIcon: IconButton(
-              key: const Key('catalog.clearSearch'),
-              tooltip: 'Hapus pencarian',
-              onPressed: _clearSearch,
-              icon: const Icon(Icons.close_rounded),
-            ),
-          ),
+    return TextField(
+      key: const Key('catalog.searchInput'),
+      controller: _searchController,
+      maxLength: 100,
+      textInputAction: TextInputAction.search,
+      onSubmitted: (_) => _searchItems(),
+      decoration: InputDecoration(
+        hintText: 'Cari barang',
+        prefixIcon: const Icon(Icons.search_rounded),
+        suffixIcon: IconButton(
+          key: const Key('catalog.clearSearch'),
+          tooltip: 'Hapus pencarian',
+          onPressed: _clearSearch,
+          icon: const Icon(Icons.close_rounded),
         ),
-        const SizedBox(height: 8),
-        FilledButton.icon(
-          key: const Key('catalog.search'),
-          onPressed: _searchItems,
-          icon: const Icon(Icons.search_rounded),
-          label: const Text('Cari'),
-          style: FilledButton.styleFrom(
-            backgroundColor: PinjaminColors.deepInk,
-            foregroundColor: Colors.white,
-          ),
-        ),
-      ],
+      ),
     );
   }
 
@@ -432,93 +416,101 @@ class _CatalogItemCard extends StatelessWidget {
         opacity: reduceMotion ? 1 : ((scale - 0.97) / 0.03).clamp(0, 1),
         child: Transform.scale(scale: scale, child: child),
       ),
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        elevation: 3,
-        color: Colors.white.withValues(alpha: 0.96),
-        surfaceTintColor: Colors.transparent,
-        shadowColor: PinjaminColors.deepInk.withValues(alpha: 0.13),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(23)),
-        child: InkWell(
-          key: Key('catalog.item.${item.id}.open'),
-          onTap: onTap,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                height: 190,
-                child: image == null
-                    ? const _ItemImagePlaceholder()
-                    : _AuthenticatedItemImage(
-                        authService: authService,
-                        image: image,
-                      ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(17, 15, 17, 17),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+      child: SizedBox(
+        width: 252,
+        height: 300,
+        child: Card(
+          clipBehavior: Clip.antiAlias,
+          elevation: 3,
+          color: Colors.white.withValues(alpha: 0.96),
+          surfaceTintColor: Colors.transparent,
+          shadowColor: PinjaminColors.deepInk.withValues(alpha: 0.13),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(23),
+          ),
+          child: InkWell(
+            key: Key('catalog.item.${item.id}.open'),
+            onTap: onTap,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: 112,
+                  child: image == null
+                      ? const _ItemImagePlaceholder()
+                      : _AuthenticatedItemImage(
+                          authService: authService,
+                          image: image,
+                        ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(13, 10, 13, 11),
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
+                        Text(
+                          item.title,
+                          key: Key('catalog.item.${item.id}.title'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(
+                                color: PinjaminColors.deepInk,
+                                fontWeight: FontWeight.w800,
+                              ),
+                        ),
+                        const SizedBox(height: 3),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
                           child: Text(
-                            item.title,
-                            key: Key('catalog.item.${item.id}.title'),
-                            style: Theme.of(context).textTheme.titleLarge
+                            '${formatDailyPrice(item.dailyPrice)} / hari',
+                            style: Theme.of(context).textTheme.titleSmall
                                 ?.copyWith(
                                   color: PinjaminColors.deepInk,
                                   fontWeight: FontWeight.w800,
                                 ),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(height: 5),
                         Text(
-                          '${formatDailyPrice(item.dailyPrice)} / hari',
-                          textAlign: TextAlign.end,
-                          style: Theme.of(context).textTheme.titleSmall
-                              ?.copyWith(
-                                color: PinjaminColors.deepInk,
-                                fontWeight: FontWeight.w800,
-                              ),
+                          item.description,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const Spacer(),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: PinjaminColors.warmSunsetPeach.withValues(
+                              alpha: 0.34,
+                            ),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            child: Text(
+                              item.itemCondition.replaceAll('_', ' '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelMedium
+                                  ?.copyWith(
+                                    color: PinjaminColors.deepInk,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      item.description,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: 12),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: PinjaminColors.warmSunsetPeach.withValues(
-                          alpha: 0.34,
-                        ),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 6,
-                        ),
-                        child: Text(
-                          item.itemCondition.replaceAll('_', ' '),
-                          style: Theme.of(context).textTheme.labelMedium
-                              ?.copyWith(
-                                color: PinjaminColors.deepInk,
-                                fontWeight: FontWeight.w700,
-                              ),
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
