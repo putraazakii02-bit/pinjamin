@@ -107,6 +107,8 @@ class PaymentController extends Controller
                 $lockedTransaction->status = 'awaiting_payment_confirmation';
                 $lockedTransaction->save();
 
+                $this->createPaymentNotification($lockedTransaction, $payment, 'reported');
+
                 return $payment;
             });
         } catch (Throwable $exception) {
@@ -156,6 +158,8 @@ class PaymentController extends Controller
             $lockedTransaction->status = 'awaiting_handover';
             $lockedTransaction->save();
 
+            $this->createPaymentNotification($lockedTransaction, $lockedPayment, 'confirmed');
+
             return $lockedPayment;
         });
 
@@ -200,6 +204,8 @@ class PaymentController extends Controller
 
             $lockedTransaction->status = 'awaiting_payment';
             $lockedTransaction->save();
+
+            $this->createPaymentNotification($lockedTransaction, $lockedPayment, 'rejected');
 
             return $lockedPayment;
         });
@@ -257,6 +263,55 @@ class PaymentController extends Controller
             403,
             'Hanya pemilik barang yang dapat memverifikasi pembayaran.'
         );
+    }
+
+    private function createPaymentNotification(
+        RentalTransaction $transaction,
+        Payment $payment,
+        string $action
+    ): void {
+        $recipient = match ($action) {
+            'reported' => $transaction->owner()->firstOrFail(),
+            'confirmed', 'rejected' => $transaction->borrower()->firstOrFail(),
+        };
+        $actor = match ($action) {
+            'reported' => $payment->reportedBy()->firstOrFail(),
+            'confirmed' => $payment->confirmedBy()->firstOrFail(),
+            'rejected' => $payment->rejectedBy()->firstOrFail(),
+        };
+        $item = $transaction->item()->withTrashed()->firstOrFail();
+        $title = match ($action) {
+            'reported' => 'Pembayaran dilaporkan',
+            'confirmed' => 'Pembayaran dikonfirmasi',
+            'rejected' => 'Pembayaran ditolak',
+        };
+        $verb = match ($action) {
+            'reported' => 'melaporkan',
+            'confirmed' => 'mengonfirmasi',
+            'rejected' => 'menolak',
+        };
+
+        $recipient->inAppNotifications()->create([
+            'type' => 'payment',
+            'title' => $title,
+            'body' => $actor->name.' '.$verb.' pembayaran untuk '.$item->title.'.',
+            'data' => [
+                'action' => $action,
+                'payment_id' => $payment->getKey(),
+                'transaction_id' => $transaction->getKey(),
+                'payment_type' => $payment->payment_type,
+                'payment_method' => $payment->payment_method,
+                'amount' => $payment->amount,
+                'actor' => [
+                    'id' => $actor->getKey(),
+                    'name' => $actor->name,
+                ],
+                'item' => [
+                    'id' => $item->getKey(),
+                    'title' => $item->title,
+                ],
+            ],
+        ]);
     }
 
     private function ensurePartyCanView(Request $request, RentalTransaction $transaction): void

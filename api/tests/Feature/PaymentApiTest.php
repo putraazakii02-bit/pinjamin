@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\InAppNotification;
 use App\Models\Item;
 use App\Models\Payment;
 use App\Models\RentalNegotiation;
@@ -79,6 +80,49 @@ class PaymentApiTest extends TestCase
             'payment_type' => 'rental_fee',
             'extension_id' => null,
         ], 'mysql');
+        $payment = Payment::on('mysql')->findOrFail($response->json('data.id'));
+        $this->assertPaymentNotification(
+            $owner,
+            $borrower,
+            $item,
+            $transaction,
+            $payment,
+            'reported',
+            'Pembayaran dilaporkan',
+            $borrower->name.' melaporkan pembayaran untuk '.$item->title.'.'
+        );
+    }
+
+    public function test_payment_notifications_allow_existing_transactions_with_soft_deleted_items(): void
+    {
+        [$owner, $borrower, $item, $request, $transaction] = $this->createPaymentFixture();
+        $item->delete();
+
+        $payment = $this->reportPayment($transaction, $borrower, 'cash');
+        $this->assertPaymentNotification(
+            $owner,
+            $borrower,
+            $item,
+            $transaction,
+            $payment,
+            'reported',
+            'Pembayaran dilaporkan',
+            $borrower->name.' melaporkan pembayaran untuk '.$item->title.'.'
+        );
+
+        $this->actingAsToken($owner)
+            ->patchJson($this->paymentEndpoint($transaction, $payment, 'confirm'))
+            ->assertOk();
+        $this->assertPaymentNotification(
+            $borrower,
+            $owner,
+            $item,
+            $transaction,
+            $payment,
+            'confirmed',
+            'Pembayaran dikonfirmasi',
+            $owner->name.' mengonfirmasi pembayaran untuk '.$item->title.'.'
+        );
     }
 
     public function test_owner_cannot_report_payment(): void
@@ -90,6 +134,7 @@ class PaymentApiTest extends TestCase
                 'payment_method' => 'cash',
             ])
             ->assertForbidden();
+        $this->assertNoPaymentNotifications($transaction);
     }
 
     public function test_outside_user_cannot_report_payment(): void
@@ -122,6 +167,20 @@ class PaymentApiTest extends TestCase
             'id' => $transaction->id,
             'status' => 'awaiting_handover',
         ], 'mysql');
+        $this->assertPaymentNotification(
+            $borrower,
+            $owner,
+            $item,
+            $transaction,
+            $payment,
+            'confirmed',
+            'Pembayaran dikonfirmasi',
+            $owner->name.' mengonfirmasi pembayaran untuk '.$item->title.'.'
+        );
+        $this->actingAsToken($owner)
+            ->patchJson($this->paymentEndpoint($transaction, $payment, 'confirm'))
+            ->assertConflict();
+        $this->assertPaymentNotificationCount($transaction, $payment, 'confirmed', 1);
     }
 
     public function test_owner_can_reject_payment(): void
@@ -147,6 +206,23 @@ class PaymentApiTest extends TestCase
             'id' => $transaction->id,
             'status' => 'awaiting_payment',
         ], 'mysql');
+        $this->assertPaymentNotification(
+            $borrower,
+            $owner,
+            $item,
+            $transaction,
+            $payment,
+            'rejected',
+            'Pembayaran ditolak',
+            $owner->name.' menolak pembayaran untuk '.$item->title.'.'
+        );
+        $this->actingAsToken($owner)
+            ->patchJson(
+                $this->paymentEndpoint($transaction, $payment, 'reject'),
+                ['rejection_note' => 'Repeated rejection.']
+            )
+            ->assertConflict();
+        $this->assertPaymentNotificationCount($transaction, $payment, 'rejected', 1);
     }
 
     public function test_borrower_cannot_confirm_or_reject_payment(): void
@@ -437,6 +513,7 @@ class PaymentApiTest extends TestCase
                 'payment_method' => 'bank_transfer',
             ])
             ->assertUnprocessable();
+        $this->assertNoPaymentNotifications($transaction);
     }
 
     public function test_other_manual_requires_proof(): void
@@ -448,6 +525,7 @@ class PaymentApiTest extends TestCase
                 'payment_method' => 'other_manual',
             ])
             ->assertUnprocessable();
+        $this->assertNoPaymentNotifications($transaction);
     }
 
     public function test_invalid_proof_format_is_rejected(): void
@@ -464,6 +542,7 @@ class PaymentApiTest extends TestCase
                 ['Accept' => 'application/json']
             )
             ->assertUnprocessable();
+        $this->assertNoPaymentNotifications($transaction);
     }
 
     public function test_jpg_jpeg_png_and_pdf_proofs_are_accepted(): void
@@ -544,13 +623,16 @@ class PaymentApiTest extends TestCase
     public function test_duplicate_reported_payment_is_rejected(): void
     {
         [$owner, $borrower, $item, $request, $transaction] = $this->createPaymentFixture();
-        $this->reportPayment($transaction, $borrower, 'cash');
+        $payment = $this->reportPayment($transaction, $borrower, 'cash');
 
         $this->actingAsToken($borrower)
             ->postJson($this->paymentsEndpoint($transaction), [
                 'payment_method' => 'cash',
             ])
             ->assertConflict();
+
+        $this->assertPaymentNotificationCount($transaction, $payment, 'reported', 1);
+        $this->assertPaymentNotificationCountForTransaction($transaction, 'reported', 1);
     }
 
     public function test_payment_can_be_reported_again_after_rejection(): void
@@ -565,12 +647,24 @@ class PaymentApiTest extends TestCase
             )
             ->assertOk();
 
-        $this->actingAsToken($borrower)
+        $response = $this->actingAsToken($borrower)
             ->postJson($this->paymentsEndpoint($transaction), [
                 'payment_method' => 'cash',
             ])
             ->assertCreated();
 
+        $secondPayment = Payment::on('mysql')->findOrFail($response->json('data.id'));
+        $this->assertPaymentNotificationCount($transaction, $first, 'rejected', 1);
+        $this->assertPaymentNotification(
+            $owner,
+            $borrower,
+            $item,
+            $transaction,
+            $secondPayment,
+            'reported',
+            'Pembayaran dilaporkan',
+            $borrower->name.' melaporkan pembayaran untuk '.$item->title.'.'
+        );
         $this->assertSame(
             2,
             Payment::on('mysql')->where('transaction_id', $transaction->id)->count()
@@ -591,6 +685,9 @@ class PaymentApiTest extends TestCase
                 'payment_method' => 'cash',
             ])
             ->assertConflict();
+
+        $this->assertPaymentNotificationCount($transaction, $payment, 'reported', 1);
+        $this->assertPaymentNotificationCount($transaction, $payment, 'confirmed', 1);
     }
 
     public function test_payment_cannot_be_verified_twice(): void
@@ -604,6 +701,9 @@ class PaymentApiTest extends TestCase
         $this->actingAsToken($owner)
             ->patchJson($this->paymentEndpoint($transaction, $payment, 'reject'), [])
             ->assertConflict();
+
+        $this->assertPaymentNotificationCount($transaction, $payment, 'confirmed', 1);
+        $this->assertPaymentNotificationCount($transaction, $payment, 'rejected', 0);
     }
 
     public function test_payment_history_is_ordered_and_contains_verification_status(): void
@@ -781,6 +881,93 @@ class PaymentApiTest extends TestCase
         $transaction->refresh();
         $this->assertSame('reported', $payment->payment_status);
         $this->assertSame('awaiting_payment_confirmation', $transaction->status);
+        $this->assertPaymentNotificationCount($transaction, $payment, 'confirmed', 0);
+    }
+
+    public function test_notification_creation_failure_rolls_back_payment_report(): void
+    {
+        [$owner, $borrower, $item, $request, $transaction] = $this->createPaymentFixture();
+        $eventName = 'eloquent.created: '.InAppNotification::class;
+
+        Event::listen($eventName, static function (): void {
+            throw new RuntimeException('Simulated notification creation failure.');
+        });
+
+        try {
+            $this->actingAsToken($borrower)
+                ->postJson($this->paymentsEndpoint($transaction), [
+                    'payment_method' => 'cash',
+                ])
+                ->assertInternalServerError();
+        } finally {
+            Event::forget($eventName);
+        }
+
+        $transaction->refresh();
+        $this->assertSame('awaiting_payment', $transaction->status);
+        $this->assertSame(
+            0,
+            Payment::on('mysql')
+                ->where('transaction_id', $transaction->id)
+                ->where('payment_type', 'rental_fee')
+                ->count()
+        );
+        $this->assertNoPaymentNotifications($transaction);
+    }
+
+    public function test_notification_creation_failure_rolls_back_payment_confirmation(): void
+    {
+        [$owner, $borrower, $item, $request, $transaction] = $this->createPaymentFixture();
+        $payment = $this->reportPayment($transaction, $borrower, 'cash');
+        $eventName = 'eloquent.created: '.InAppNotification::class;
+
+        Event::listen($eventName, static function (): void {
+            throw new RuntimeException('Simulated notification creation failure.');
+        });
+
+        try {
+            $this->actingAsToken($owner)
+                ->patchJson($this->paymentEndpoint($transaction, $payment, 'confirm'))
+                ->assertInternalServerError();
+        } finally {
+            Event::forget($eventName);
+        }
+
+        $payment->refresh();
+        $transaction->refresh();
+        $this->assertSame('reported', $payment->payment_status);
+        $this->assertSame('awaiting_payment_confirmation', $transaction->status);
+        $this->assertPaymentNotificationCount($transaction, $payment, 'reported', 1);
+        $this->assertPaymentNotificationCount($transaction, $payment, 'confirmed', 0);
+    }
+
+    public function test_notification_creation_failure_rolls_back_payment_rejection(): void
+    {
+        [$owner, $borrower, $item, $request, $transaction] = $this->createPaymentFixture();
+        $payment = $this->reportPayment($transaction, $borrower, 'cash');
+        $eventName = 'eloquent.created: '.InAppNotification::class;
+
+        Event::listen($eventName, static function (): void {
+            throw new RuntimeException('Simulated notification creation failure.');
+        });
+
+        try {
+            $this->actingAsToken($owner)
+                ->patchJson(
+                    $this->paymentEndpoint($transaction, $payment, 'reject'),
+                    ['rejection_note' => 'Proof is unclear.']
+                )
+                ->assertInternalServerError();
+        } finally {
+            Event::forget($eventName);
+        }
+
+        $payment->refresh();
+        $transaction->refresh();
+        $this->assertSame('reported', $payment->payment_status);
+        $this->assertSame('awaiting_payment_confirmation', $transaction->status);
+        $this->assertPaymentNotificationCount($transaction, $payment, 'reported', 1);
+        $this->assertPaymentNotificationCount($transaction, $payment, 'rejected', 0);
     }
 
     public function test_borrower_and_owner_can_access_proof_and_outside_user_cannot(): void
@@ -821,6 +1008,100 @@ class PaymentApiTest extends TestCase
 
         $this->assertNotEmpty(Storage::disk('local')->allFiles());
         $this->assertSame([], Storage::disk('public')->allFiles());
+    }
+
+    private function assertPaymentNotification(
+        User $recipient,
+        User $actor,
+        Item $item,
+        RentalTransaction $transaction,
+        Payment $payment,
+        string $action,
+        string $title,
+        string $body
+    ): void {
+        $notifications = InAppNotification::on('mysql')
+            ->where('type', 'payment')
+            ->where('data->transaction_id', $transaction->getKey())
+            ->where('data->payment_id', $payment->getKey())
+            ->where('data->action', $action)
+            ->get();
+        $this->assertCount(1, $notifications);
+
+        $notification = $notifications->firstOrFail();
+        $this->assertSame((string) $recipient->getKey(), (string) $notification->user_id);
+        $this->assertSame($title, $notification->title);
+        $this->assertSame($body, $notification->body);
+        $this->assertSame($action, $notification->data['action']);
+        $this->assertSame(
+            (string) $transaction->getKey(),
+            (string) $notification->data['transaction_id']
+        );
+        $this->assertSame(
+            (string) $payment->getKey(),
+            (string) $notification->data['payment_id']
+        );
+        $this->assertSame('rental_fee', $notification->data['payment_type']);
+        $this->assertSame($payment->payment_method, $notification->data['payment_method']);
+        $this->assertSame((string) $payment->amount, (string) $notification->data['amount']);
+        $this->assertSame((string) $actor->getKey(), (string) $notification->data['actor']['id']);
+        $this->assertSame($actor->name, $notification->data['actor']['name']);
+        $this->assertSame((string) $item->getKey(), (string) $notification->data['item']['id']);
+        $this->assertSame($item->title, $notification->data['item']['title']);
+        $this->assertNull($notification->read_at);
+        $this->assertSame(
+            0,
+            InAppNotification::on('mysql')
+                ->where('user_id', $actor->getKey())
+                ->where('type', 'payment')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->where('data->payment_id', $payment->getKey())
+                ->where('data->action', $action)
+                ->count()
+        );
+    }
+
+    private function assertPaymentNotificationCount(
+        RentalTransaction $transaction,
+        Payment $payment,
+        string $action,
+        int $expected
+    ): void {
+        $this->assertSame(
+            $expected,
+            InAppNotification::on('mysql')
+                ->where('type', 'payment')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->where('data->payment_id', $payment->getKey())
+                ->where('data->action', $action)
+                ->count()
+        );
+    }
+
+    private function assertPaymentNotificationCountForTransaction(
+        RentalTransaction $transaction,
+        string $action,
+        int $expected
+    ): void {
+        $this->assertSame(
+            $expected,
+            InAppNotification::on('mysql')
+                ->where('type', 'payment')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->where('data->action', $action)
+                ->count()
+        );
+    }
+
+    private function assertNoPaymentNotifications(RentalTransaction $transaction): void
+    {
+        $this->assertSame(
+            0,
+            InAppNotification::on('mysql')
+                ->where('type', 'payment')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->count()
+        );
     }
 
     private function createPaymentFixture(
