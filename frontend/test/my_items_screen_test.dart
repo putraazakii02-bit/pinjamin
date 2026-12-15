@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -328,6 +329,398 @@ void main() {
 
     expect(find.byKey(const Key('catalog.myItems')), findsNothing);
   });
+
+  testWidgets(
+    'uploads allowed image multipart with bearer and refreshes detail',
+    (tester) async {
+      _configureViewport(tester);
+      final requests = <http.BaseRequest>[];
+      var detailCount = 0;
+      final service = _service(
+        MockClient((request) async {
+          requests.add(request);
+          if (request.url.path == '/api/my/items') {
+            expect(
+              request.headers['authorization'],
+              'Bearer synthetic-item-token',
+            );
+            return _jsonResponse({
+              'data': [_itemJson(id: 11)],
+            });
+          }
+          if (request.url.path == '/api/items/11') {
+            expect(
+              request.headers['authorization'],
+              'Bearer synthetic-item-token',
+            );
+            detailCount++;
+            return _jsonResponse({
+              'data': _itemJson(
+                id: 11,
+                images: detailCount == 1 ? [] : [_photoJson(id: 91)],
+              ),
+            });
+          }
+          if (request.url.path == '/api/items/11/images') {
+            expect(request.method, 'POST');
+            expect(
+              request.headers['authorization'],
+              'Bearer synthetic-item-token',
+            );
+            expect(
+              request.headers['content-type'],
+              startsWith('multipart/form-data; boundary='),
+            );
+            final body = String.fromCharCodes(request.bodyBytes);
+            expect(body, contains('name="images[]"'));
+            expect(body, contains('filename="new-photo.webp"'));
+            return _jsonResponse({
+              'data': [_imageResource(id: 91)],
+              'message': 'Item images uploaded successfully.',
+            }, statusCode: 201);
+          }
+          if (request.url.path == '/api/items/11/images/91/file') {
+            expect(request.method, 'GET');
+            expect(request.url.origin, 'http://localhost:8000');
+            expect(
+              request.headers['authorization'],
+              'Bearer synthetic-item-token',
+            );
+            return http.Response.bytes(
+              [137, 80, 78, 71],
+              200,
+              headers: const {'content-type': 'image/png'},
+            );
+          }
+          fail('Unexpected request: ${request.method} ${request.url.path}');
+        }),
+      );
+      addTearDown(service.close);
+
+      await tester.pumpWidget(
+        _screenApp(
+          service,
+          pickItemImages: () async => [
+            PaymentProofFile(
+              name: 'new-photo.webp',
+              bytes: Uint8List.fromList([1, 2, 3]),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('myItems.item.11.photos')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('myItems.photos.upload')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Foto berhasil diunggah.'), findsOneWidget);
+      expect(find.byKey(const Key('myItems.photos.count')), findsOneWidget);
+      expect(find.text('1 dari 5 foto'), findsOneWidget);
+      expect(detailCount, 2);
+      expect(
+        requests.map((request) => request.url.path),
+        containsAllInOrder([
+          '/api/my/items',
+          '/api/items/11',
+          '/api/items/11/images',
+          '/api/items/11',
+          '/api/items/11/images/91/file',
+        ]),
+      );
+    },
+  );
+
+  testWidgets('disables upload at five photos and rejects excess selection', (
+    tester,
+  ) async {
+    _configureViewport(tester);
+    var pickerCalls = 0;
+    var uploadCalls = 0;
+    final service = _service(
+      MockClient((request) async {
+        if (request.url.path == '/api/my/items') {
+          return _jsonResponse({
+            'data': [_itemJson(id: 11)],
+          });
+        }
+        if (request.url.path == '/api/items/11') {
+          return _jsonResponse({
+            'data': _itemJson(
+              id: 11,
+              images: List.generate(5, (i) => _photoJson(id: 90 + i)),
+            ),
+          });
+        }
+        if (request.url.path == '/api/items/11/images') uploadCalls++;
+        fail('Unexpected request: ${request.method} ${request.url.path}');
+      }),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(
+      _screenApp(
+        service,
+        pickItemImages: () async {
+          pickerCalls++;
+          return [
+            PaymentProofFile(name: 'extra.jpg', bytes: Uint8List.fromList([1])),
+          ];
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('myItems.item.11.photos')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('myItems.photos.limit')), findsOneWidget);
+    final button = tester.widget<FilledButton>(
+      find.byKey(const Key('myItems.photos.upload')),
+    );
+    expect(button.onPressed, isNull);
+    expect(pickerCalls, 0);
+    expect(uploadCalls, 0);
+  });
+
+  testWidgets('blocks two selected files when four photos already exist', (
+    tester,
+  ) async {
+    _configureViewport(tester);
+    var uploadCalls = 0;
+    final service = _service(
+      MockClient((request) async {
+        if (request.url.path == '/api/my/items') {
+          return _jsonResponse({
+            'data': [
+              _itemJson(
+                id: 11,
+                images: List.generate(4, (index) => _photoJson(id: 90 + index)),
+              ),
+            ],
+          });
+        }
+        if (request.url.path == '/api/items/11') {
+          return _jsonResponse({
+            'data': _itemJson(
+              id: 11,
+              images: List.generate(4, (index) => _photoJson(id: 90 + index)),
+            ),
+          });
+        }
+        if (request.url.path == '/api/items/11/images') {
+          uploadCalls++;
+          fail(
+            'Upload API must not be called when selection exceeds the limit.',
+          );
+        }
+        if (request.url.path.startsWith('/api/items/11/images/') &&
+            request.url.path.endsWith('/file')) {
+          return http.Response.bytes(
+            [137, 80, 78, 71],
+            200,
+            headers: const {'content-type': 'image/png'},
+          );
+        }
+        fail('Unexpected request: ${request.method} ${request.url.path}');
+      }),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(
+      _screenApp(
+        service,
+        pickItemImages: () async => [
+          PaymentProofFile(
+            name: 'extra-one.jpg',
+            bytes: Uint8List.fromList([1, 2]),
+          ),
+          PaymentProofFile(
+            name: 'extra-two.webp',
+            bytes: Uint8List.fromList([3, 4]),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('myItems.item.11.photos')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('myItems.photos.upload')));
+    await tester.pumpAndSettle();
+
+    expect(uploadCalls, 0);
+    expect(find.text('4 dari 5 foto'), findsOneWidget);
+    expect(
+      find.text('Maksimal lima foto dapat disimpan untuk setiap barang.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('selects primary image with PATCH and reloads detail', (
+    tester,
+  ) async {
+    _configureViewport(tester);
+    final requests = <http.Request>[];
+    var detailCount = 0;
+    final service = _service(
+      MockClient((request) async {
+        requests.add(request);
+        if (request.url.path == '/api/my/items') {
+          return _jsonResponse({
+            'data': [_itemJson(id: 11)],
+          });
+        }
+        if (request.url.path == '/api/items/11') {
+          expect(
+            request.headers['authorization'],
+            'Bearer synthetic-item-token',
+          );
+          detailCount++;
+          return _jsonResponse({
+            'data': _itemJson(
+              id: 11,
+              images: [
+                _photoJson(id: 91, isPrimary: detailCount == 1),
+                _photoJson(id: 92, isPrimary: detailCount > 1),
+              ],
+            ),
+          });
+        }
+        expect(request.method, 'PATCH');
+        expect(request.url.path, '/api/items/11/images/92/primary');
+        expect(request.headers['authorization'], 'Bearer synthetic-item-token');
+        expect(request.bodyBytes, isEmpty);
+        return _jsonResponse({
+          'message': 'Primary item image updated successfully.',
+          'data': _imageResource(id: 92, isPrimary: true),
+        });
+      }),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(_screenApp(service));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('myItems.item.11.photos')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('myItems.photo.92.primary')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Foto utama berhasil diperbarui.'), findsOneWidget);
+    expect(detailCount, 2);
+    expect(
+      requests.where((request) => request.method == 'PATCH'),
+      hasLength(1),
+    );
+    expect(find.byKey(const Key('myItems.photo.primaryLabel')), findsOneWidget);
+  });
+
+  testWidgets('deletes photo only after confirmation and refreshes detail', (
+    tester,
+  ) async {
+    _configureViewport(tester);
+    final requests = <http.Request>[];
+    var detailCount = 0;
+    final service = _service(
+      MockClient((request) async {
+        requests.add(request);
+        if (request.url.path == '/api/my/items') {
+          return _jsonResponse({
+            'data': [_itemJson(id: 11)],
+          });
+        }
+        if (request.url.path == '/api/items/11') {
+          detailCount++;
+          return _jsonResponse({
+            'data': _itemJson(
+              id: 11,
+              images: detailCount == 1 ? [_photoJson(id: 91)] : [],
+            ),
+          });
+        }
+        expect(request.method, 'DELETE');
+        expect(request.url.path, '/api/items/11/images/91');
+        expect(request.headers['authorization'], 'Bearer synthetic-item-token');
+        return _jsonResponse({
+          'message': 'Item image record deleted successfully.',
+        });
+      }),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(_screenApp(service));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('myItems.item.11.photos')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('myItems.photo.91.delete')));
+    await tester.pumpAndSettle();
+    expect(requests.where((request) => request.method == 'DELETE'), isEmpty);
+    await tester.tap(find.byKey(const Key('myItems.photo.91.delete.cancel')));
+    await tester.pumpAndSettle();
+    expect(requests.where((request) => request.method == 'DELETE'), isEmpty);
+
+    await tester.tap(find.byKey(const Key('myItems.photo.91.delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('myItems.photo.91.delete.confirm')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Foto berhasil dihapus.'), findsOneWidget);
+    expect(find.byKey(const Key('myItems.photos.empty')), findsOneWidget);
+    expect(detailCount, 2);
+    expect(
+      requests.where((request) => request.method == 'DELETE'),
+      hasLength(1),
+    );
+  });
+
+  testWidgets('photo detail error can be retried', (tester) async {
+    _configureViewport(tester);
+    var detailCount = 0;
+    final service = _service(
+      MockClient((request) async {
+        if (request.url.path == '/api/my/items') {
+          return _jsonResponse({
+            'data': [_itemJson(id: 11)],
+          });
+        }
+        if (request.url.path == '/api/items/11') {
+          detailCount++;
+          if (detailCount == 1) return _jsonResponse({}, statusCode: 500);
+          return _jsonResponse({'data': _itemJson(id: 11)});
+        }
+        fail('Unexpected request: ${request.method} ${request.url.path}');
+      }),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(_screenApp(service));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('myItems.item.11.photos')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('myItems.photos.error')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('myItems.photos.retry')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('myItems.photos.empty')), findsOneWidget);
+    expect(detailCount, 2);
+  });
+
+  testWidgets('does not expose photo management for another owner item', (
+    tester,
+  ) async {
+    _configureViewport(tester);
+    final service = _service(
+      MockClient((request) async {
+        expect(request.url.path, '/api/my/items');
+        return _jsonResponse({
+          'data': [_itemJson(id: 11, ownerId: 99)],
+        });
+      }),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(_screenApp(service));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('myItems.item.11.photos')), findsNothing);
+  });
 }
 
 void _configureViewport(WidgetTester tester) {
@@ -337,7 +730,10 @@ void _configureViewport(WidgetTester tester) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
-Widget _screenApp(AuthService service) {
+Widget _screenApp(
+  AuthService service, {
+  Future<List<PaymentProofFile>?> Function()? pickItemImages,
+}) {
   return MaterialApp(
     home: MyItemsScreen(
       user: const AuthenticatedUser(
@@ -349,6 +745,7 @@ Widget _screenApp(AuthService service) {
       ),
       authService: service,
       onBack: () {},
+      pickItemImages: pickItemImages,
     ),
   );
 }
@@ -361,10 +758,15 @@ AuthService _service(http.Client client) {
   );
 }
 
-Map<String, dynamic> _itemJson({int id = 21, String status = 'active'}) {
+Map<String, dynamic> _itemJson({
+  int id = 21,
+  String status = 'active',
+  int ownerId = 8,
+  List<Map<String, dynamic>> images = const [],
+}) {
   return {
     'id': id,
-    'owner_id': 8,
+    'owner_id': ownerId,
     'category_id': 3,
     'title': id == 21 ? 'Tripod sintetis' : 'Barang $id',
     'description': 'Deskripsi barang.',
@@ -374,8 +776,21 @@ Map<String, dynamic> _itemJson({int id = 21, String status = 'active'}) {
     'listing_status': status,
     'created_at': '2026-12-10T09:00:00.000000Z',
     'updated_at': '2026-12-10T09:00:00.000000Z',
-    'images': <Object>[],
+    'images': images,
   };
+}
+
+Map<String, dynamic> _photoJson({required int id, bool isPrimary = false}) {
+  return {
+    'id': id,
+    'url': 'http://localhost:8000/api/items/11/images/$id/file',
+    'is_primary': isPrimary,
+    'sort_order': id - 90,
+  };
+}
+
+Map<String, dynamic> _imageResource({required int id, bool isPrimary = false}) {
+  return _photoJson(id: id, isPrimary: isPrimary);
 }
 
 http.Response _categoryResponse() {

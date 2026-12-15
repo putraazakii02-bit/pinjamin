@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_service.dart';
@@ -10,11 +13,13 @@ class MyItemsScreen extends StatefulWidget {
     required this.user,
     required this.authService,
     required this.onBack,
+    this.pickItemImages,
   });
 
   final AuthenticatedUser user;
   final AuthService authService;
   final VoidCallback onBack;
+  final Future<List<PaymentProofFile>?> Function()? pickItemImages;
 
   @override
   State<MyItemsScreen> createState() => _MyItemsScreenState();
@@ -29,6 +34,7 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
   String? _deletingItemId;
   CatalogItem? _editingItem;
   Future<List<ItemCategory>>? _categoriesFuture;
+  String? _managingPhotosItemId;
 
   @override
   void initState() {
@@ -77,6 +83,21 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
       _editingItem = null;
       _categoriesFuture = null;
       _isSaving = false;
+    });
+  }
+
+  void _openPhotoManagement(CatalogItem item) {
+    if (widget.user.role != 'student' || widget.user.id != item.ownerId) return;
+    setState(() {
+      _managingPhotosItemId = item.id;
+      _actionMessage = null;
+      _errorMessage = null;
+    });
+  }
+
+  void _closePhotoManagement() {
+    setState(() {
+      _managingPhotosItemId = null;
     });
   }
 
@@ -169,6 +190,39 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
     }
   }
 
+  Future<List<PaymentProofFile>?> _pickItemImages() async {
+    if (widget.pickItemImages != null) {
+      return widget.pickItemImages!();
+    }
+
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
+    );
+    if (files.isEmpty) return null;
+
+    final selected = <PaymentProofFile>[];
+    for (final file in files) {
+      final extension = file.name.split('.').last.toLowerCase();
+      if (!const {'jpg', 'jpeg', 'png', 'webp'}.contains(extension)) {
+        throw const AuthFailure('Format foto harus JPG, JPEG, PNG, atau WebP.');
+      }
+      final length = await file.length();
+      if (length == null) {
+        throw const AuthFailure('Ukuran foto tidak dapat dibaca.');
+      }
+      if (length > 5 * 1024 * 1024) {
+        throw const AuthFailure('Ukuran setiap foto maksimal 5 MB.');
+      }
+      selected.add(
+        PaymentProofFile(name: file.name, bytes: await file.readAsBytes()),
+      );
+    }
+    return selected;
+  }
+
+  bool get _isManagingPhotos => _managingPhotosItemId != null;
+
   String _userFacingError(Object error) {
     if (error is AuthFailure) return error.message;
     return 'Terjadi kendala. Silakan coba lagi.';
@@ -184,7 +238,22 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
             children: [
               _buildHeader(context, isEditing),
               Expanded(
-                child: isEditing
+                child: _isManagingPhotos
+                    ? _ItemPhotoManagement(
+                        key: ValueKey('photos.$_managingPhotosItemId'),
+                        itemId: _managingPhotosItemId!,
+                        authService: widget.authService,
+                        authenticatedUserId: widget.user.id,
+                        canManage:
+                            widget.user.role == 'student' &&
+                            _items.any(
+                              (item) =>
+                                  item.id == _managingPhotosItemId &&
+                                  item.ownerId == widget.user.id,
+                            ),
+                        onPickImages: _pickItemImages,
+                      )
+                    : isEditing
                     ? _ItemManagementForm(
                         key: ValueKey(_editingItem?.id ?? 'new'),
                         item: _editingItem,
@@ -213,14 +282,22 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
         children: [
           IconButton(
             key: const Key('myItems.back'),
-            tooltip: isEditing ? 'Kembali ke daftar barang' : 'Kembali',
-            onPressed: isEditing ? _closeForm : widget.onBack,
+            tooltip: isEditing || _isManagingPhotos
+                ? 'Kembali ke daftar barang'
+                : 'Kembali',
+            onPressed: isEditing
+                ? _closeForm
+                : _isManagingPhotos
+                ? _closePhotoManagement
+                : widget.onBack,
             icon: const Icon(Icons.arrow_back_rounded),
             color: PinjaminColors.deepInk,
           ),
           Expanded(
             child: Text(
-              isEditing
+              _isManagingPhotos
+                  ? 'Kelola foto'
+                  : isEditing
                   ? _editingItem == null
                         ? 'Tambah barang'
                         : 'Edit barang'
@@ -231,7 +308,7 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
               ),
             ),
           ),
-          if (!isEditing && widget.user.role == 'student')
+          if (!isEditing && !_isManagingPhotos && widget.user.role == 'student')
             FilledButton.icon(
               key: const Key('myItems.add'),
               onPressed: () => _openForm(),
@@ -329,8 +406,21 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
                               key: Key('myItems.item.${item.id}.status'),
                             ),
                             const SizedBox(height: 8),
-                            Row(
+                            Wrap(
+                              spacing: 4,
                               children: [
+                                if (widget.user.role == 'student' &&
+                                    widget.user.id == item.ownerId)
+                                  TextButton.icon(
+                                    key: Key('myItems.item.${item.id}.photos'),
+                                    onPressed: isDeleting
+                                        ? null
+                                        : () => _openPhotoManagement(item),
+                                    icon: const Icon(
+                                      Icons.photo_library_outlined,
+                                    ),
+                                    label: const Text('Kelola foto'),
+                                  ),
                                 TextButton.icon(
                                   key: Key('myItems.item.${item.id}.edit'),
                                   onPressed: isDeleting
@@ -706,6 +796,448 @@ class _ItemManagementFormState extends State<_ItemManagementForm> {
           ),
         );
       },
+    );
+  }
+}
+
+class _ItemPhotoManagement extends StatefulWidget {
+  const _ItemPhotoManagement({
+    super.key,
+    required this.itemId,
+    required this.authService,
+    required this.authenticatedUserId,
+    required this.canManage,
+    required this.onPickImages,
+  });
+
+  final String itemId;
+  final AuthService authService;
+  final String authenticatedUserId;
+  final bool canManage;
+  final Future<List<PaymentProofFile>?> Function() onPickImages;
+
+  @override
+  State<_ItemPhotoManagement> createState() => _ItemPhotoManagementState();
+}
+
+class _ItemPhotoManagementState extends State<_ItemPhotoManagement> {
+  static const _allowedExtensions = {'jpg', 'jpeg', 'png', 'webp'};
+  static const _maxImages = 5;
+  static const _maxImageBytes = 5 * 1024 * 1024;
+
+  late Future<CatalogItem> _itemFuture;
+  String? _message;
+  String? _errorMessage;
+  bool _isUploading = false;
+  String? _busyImageId;
+
+  @override
+  void initState() {
+    super.initState();
+    _itemFuture = widget.authService.loadItemDetail(widget.itemId);
+  }
+
+  Future<void> _refresh(String successMessage) async {
+    if (!mounted) return;
+    setState(() {
+      _itemFuture = widget.authService.loadItemDetail(widget.itemId);
+      _message = successMessage;
+      _errorMessage = null;
+    });
+  }
+
+  void _retry() {
+    setState(() {
+      _itemFuture = widget.authService.loadItemDetail(widget.itemId);
+      _errorMessage = null;
+    });
+  }
+
+  Future<void> _upload(CatalogItem item) async {
+    if (!widget.canManage || _isUploading || item.images.length >= _maxImages) {
+      return;
+    }
+
+    setState(() {
+      _isUploading = true;
+      _message = null;
+      _errorMessage = null;
+    });
+    try {
+      final selectedFiles = await widget.onPickImages();
+      if (!mounted || selectedFiles == null || selectedFiles.isEmpty) return;
+      if (item.images.length + selectedFiles.length > _maxImages) {
+        throw const AuthFailure(
+          'Maksimal lima foto dapat disimpan untuk setiap barang.',
+        );
+      }
+
+      for (final file in selectedFiles) {
+        final extension = file.name.split('.').last.toLowerCase();
+        if (!_allowedExtensions.contains(extension)) {
+          throw const AuthFailure(
+            'Format foto harus JPG, JPEG, PNG, atau WebP.',
+          );
+        }
+        if (file.bytes.length > _maxImageBytes) {
+          throw const AuthFailure('Ukuran setiap foto maksimal 5 MB.');
+        }
+      }
+
+      await widget.authService.uploadItemImages(
+        itemId: widget.itemId,
+        images: selectedFiles,
+      );
+      await _refresh('Foto berhasil diunggah.');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = error is AuthFailure
+            ? error.message
+            : 'Foto belum dapat diunggah. Coba lagi.';
+      });
+    } finally {
+      if (mounted) setState(() => _isUploading = false);
+    }
+  }
+
+  Future<void> _setPrimary(CatalogItemImage image) async {
+    if (!widget.canManage || _busyImageId != null || image.isPrimary) return;
+    setState(() {
+      _busyImageId = image.id;
+      _message = null;
+      _errorMessage = null;
+    });
+    try {
+      await widget.authService.setPrimaryItemImage(
+        itemId: widget.itemId,
+        imageId: image.id,
+      );
+      await _refresh('Foto utama berhasil diperbarui.');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = error is AuthFailure
+            ? error.message
+            : 'Foto utama belum dapat diperbarui. Coba lagi.';
+      });
+    } finally {
+      if (mounted) setState(() => _busyImageId = null);
+    }
+  }
+
+  Future<void> _delete(CatalogItemImage image) async {
+    if (!widget.canManage || _busyImageId != null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hapus foto?'),
+        content: const Text('Foto ini akan dihapus dari barang.'),
+        actions: [
+          TextButton(
+            key: Key('myItems.photo.${image.id}.delete.cancel'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            key: Key('myItems.photo.${image.id}.delete.confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _busyImageId = image.id;
+      _message = null;
+      _errorMessage = null;
+    });
+    try {
+      await widget.authService.deleteItemImage(
+        itemId: widget.itemId,
+        imageId: image.id,
+      );
+      await _refresh('Foto berhasil dihapus.');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = error is AuthFailure
+            ? error.message
+            : 'Foto belum dapat dihapus. Coba lagi.';
+      });
+    } finally {
+      if (mounted) setState(() => _busyImageId = null);
+    }
+  }
+
+  String? _validateOwner(CatalogItem item) {
+    if (!widget.canManage || item.ownerId != widget.authenticatedUserId) {
+      return 'Anda tidak dapat mengelola foto barang ini.';
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<CatalogItem>(
+      future: _itemFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(
+            child: CircularProgressIndicator(
+              color: PinjaminColors.deepInk,
+              semanticsLabel: 'Memuat foto barang',
+            ),
+          );
+        }
+        if (snapshot.hasError || snapshot.data == null) {
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _errorMessage ??
+                      (snapshot.error is AuthFailure
+                          ? (snapshot.error! as AuthFailure).message
+                          : 'Foto barang belum dapat dimuat.'),
+                  key: const Key('myItems.photos.error'),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 10),
+                FilledButton(
+                  key: const Key('myItems.photos.retry'),
+                  onPressed: _retry,
+                  child: const Text('Coba lagi'),
+                ),
+              ],
+            ),
+          );
+        }
+
+        final item = snapshot.data!;
+        final ownerError = _validateOwner(item);
+        if (ownerError != null) {
+          return Center(
+            child: Text(ownerError, key: const Key('myItems.photos.forbidden')),
+          );
+        }
+        final atLimit = item.images.length >= _maxImages;
+
+        return ListView(
+          key: const Key('myItems.photos.content'),
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
+          children: [
+            Text(
+              item.title,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                color: PinjaminColors.deepInk,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '${item.images.length} dari $_maxImages foto',
+              key: const Key('myItems.photos.count'),
+            ),
+            if (atLimit)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  'Batas lima foto sudah tercapai.',
+                  key: Key('myItems.photos.limit'),
+                ),
+              ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              key: const Key('myItems.photos.upload'),
+              onPressed: atLimit || _isUploading ? null : () => _upload(item),
+              icon: _isUploading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.add_photo_alternate_outlined),
+              label: Text(_isUploading ? 'Mengunggah...' : 'Tambah foto'),
+              style: FilledButton.styleFrom(
+                backgroundColor: PinjaminColors.deepInk,
+                foregroundColor: Colors.white,
+              ),
+            ),
+            if (_message != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(
+                  _message!,
+                  key: const Key('myItems.photos.result'),
+                  style: const TextStyle(color: PinjaminColors.deepInk),
+                ),
+              ),
+            if (_errorMessage != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(
+                  _errorMessage!,
+                  key: const Key('myItems.photos.actionError'),
+                  style: const TextStyle(color: Colors.red),
+                ),
+              ),
+            if (item.images.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 28),
+                child: Text(
+                  'Belum ada foto untuk barang ini.',
+                  key: Key('myItems.photos.empty'),
+                ),
+              )
+            else
+              ...item.images.map(
+                (image) => _ManagedItemPhoto(
+                  key: ValueKey('managedPhoto.${image.id}'),
+                  image: image,
+                  authService: widget.authService,
+                  isBusy: _busyImageId == image.id,
+                  anyActionBusy: _busyImageId != null || _isUploading,
+                  onSetPrimary: () => _setPrimary(image),
+                  onDelete: () => _delete(image),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ManagedItemPhoto extends StatefulWidget {
+  const _ManagedItemPhoto({
+    super.key,
+    required this.image,
+    required this.authService,
+    required this.isBusy,
+    required this.anyActionBusy,
+    required this.onSetPrimary,
+    required this.onDelete,
+  });
+
+  final CatalogItemImage image;
+  final AuthService authService;
+  final bool isBusy;
+  final bool anyActionBusy;
+  final VoidCallback onSetPrimary;
+  final VoidCallback onDelete;
+
+  @override
+  State<_ManagedItemPhoto> createState() => _ManagedItemPhotoState();
+}
+
+class _ManagedItemPhotoState extends State<_ManagedItemPhoto> {
+  late Future<Uint8List> _imageBytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadImage();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ManagedItemPhoto oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.image.url != widget.image.url ||
+        oldWidget.authService != widget.authService) {
+      _loadImage();
+    }
+  }
+
+  void _loadImage() {
+    _imageBytes = widget.authService.loadItemImage(widget.image.url);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: Colors.white.withValues(alpha: 0.96),
+      margin: const EdgeInsets.only(top: 14),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 190,
+              child: FutureBuilder<Uint8List>(
+                future: _imageBytes,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState != ConnectionState.done) {
+                    return const Center(
+                      child: CircularProgressIndicator(
+                        color: PinjaminColors.deepInk,
+                      ),
+                    );
+                  }
+                  if (snapshot.hasError || snapshot.data == null) {
+                    return Center(
+                      child: IconButton(
+                        key: Key('myItems.photo.${widget.image.id}.retry'),
+                        tooltip: 'Coba muat foto lagi',
+                        onPressed: () => setState(_loadImage),
+                        icon: const Icon(Icons.refresh_rounded),
+                      ),
+                    );
+                  }
+                  return Image.memory(
+                    snapshot.data!,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) =>
+                        const Center(child: Icon(Icons.broken_image_outlined)),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (widget.image.isPrimary)
+              const Text(
+                'Foto utama',
+                key: Key('myItems.photo.primaryLabel'),
+                style: TextStyle(
+                  color: PinjaminColors.deepInk,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            Wrap(
+              spacing: 4,
+              children: [
+                if (!widget.image.isPrimary)
+                  TextButton(
+                    key: Key('myItems.photo.${widget.image.id}.primary'),
+                    onPressed: widget.anyActionBusy
+                        ? null
+                        : widget.onSetPrimary,
+                    child: const Text('Jadikan utama'),
+                  ),
+                TextButton.icon(
+                  key: Key('myItems.photo.${widget.image.id}.delete'),
+                  onPressed: widget.anyActionBusy ? null : widget.onDelete,
+                  icon: widget.isBusy
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.delete_outline_rounded),
+                  label: const Text('Hapus'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -1405,6 +1405,103 @@ class AuthService {
     }
   }
 
+  Future<List<CatalogItemImage>> uploadItemImages({
+    required String itemId,
+    required List<PaymentProofFile> images,
+  }) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final request =
+        http.MultipartRequest(
+            'POST',
+            Uri.parse('$_baseUrl/items/${Uri.encodeComponent(itemId)}/images'),
+          )
+          ..followRedirects = false
+          ..headers.addAll({
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $token',
+          });
+
+    for (final image in images) {
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'images[]',
+          image.bytes,
+          filename: image.name,
+        ),
+      );
+    }
+
+    final response = await _sendMultipart(request);
+    if (response.statusCode != 201) {
+      throw _itemFailure(response);
+    }
+
+    final payload = _decodeObject(response.body);
+    final rawImages = payload['data'];
+    if (rawImages is! List) {
+      throw const AuthFailure('Data foto barang dari server tidak valid.');
+    }
+    return List.unmodifiable(
+      rawImages.map((rawImage) {
+        if (rawImage is! Map<String, dynamic>) {
+          throw const AuthFailure('Data foto barang dari server tidak valid.');
+        }
+        return CatalogItemImage.fromApiJson(rawImage);
+      }),
+    );
+  }
+
+  Future<void> deleteItemImage({
+    required String itemId,
+    required String imageId,
+  }) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'DELETE',
+      '/items/${Uri.encodeComponent(itemId)}'
+          '/images/${Uri.encodeComponent(imageId)}',
+      token: token,
+    );
+    if (response.statusCode != 200) {
+      throw _itemFailure(response);
+    }
+  }
+
+  Future<CatalogItemImage> setPrimaryItemImage({
+    required String itemId,
+    required String imageId,
+  }) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'PATCH',
+      '/items/${Uri.encodeComponent(itemId)}'
+          '/images/${Uri.encodeComponent(imageId)}/primary',
+      token: token,
+    );
+    if (response.statusCode != 200) {
+      throw _itemFailure(response);
+    }
+
+    final payload = _decodeObject(response.body);
+    final rawImage = payload['data'];
+    if (rawImage is! Map<String, dynamic>) {
+      throw const AuthFailure('Data foto barang dari server tidak valid.');
+    }
+    return CatalogItemImage.fromApiJson(rawImage);
+  }
+
   CatalogItem _itemFromResponse(http.Response response) {
     final payload = _decodeObject(response.body);
     final rawItem = payload['data'];
