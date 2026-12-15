@@ -32,6 +32,7 @@ Route::prefix('admin')
 Route::middleware(['auth:sanctum', 'active.account'])
     ->group(function (): void {
         Route::get('/notifications', [InAppNotificationController::class, 'index']);
+        Route::patch('/notifications/{notification}/read', [InAppNotificationController::class, 'markAsRead']);
         Route::get('/items', [ItemController::class, 'index']);
         Route::get('/my/items', [ItemController::class, 'myItems']);
         Route::post('/items', [ItemController::class, 'store']);

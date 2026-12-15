@@ -22,6 +22,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   List<AppNotification> _notifications = const [];
   String? _errorMessage;
   bool _isLoading = true;
+  final Set<String> _markingNotificationIds = {};
+  final Map<String, String> _notificationActionErrors = {};
 
   @override
   void initState() {
@@ -50,6 +52,48 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             : 'Notifikasi belum dapat dimuat. Coba lagi.';
         _isLoading = false;
       });
+    }
+  }
+
+  Future<void> _markNotificationAsRead(AppNotification notification) async {
+    if (!notification.isUnread ||
+        _markingNotificationIds.contains(notification.id)) {
+      return;
+    }
+
+    setState(() {
+      _markingNotificationIds.add(notification.id);
+      _notificationActionErrors.remove(notification.id);
+    });
+
+    try {
+      final updatedNotification = await widget.authService
+          .markNotificationAsRead(notification.id);
+      if (!mounted) return;
+
+      setState(() {
+        final index = _notifications.indexWhere(
+          (item) => item.id == notification.id,
+        );
+        if (index >= 0) {
+          final updatedNotifications = [..._notifications];
+          updatedNotifications[index] = updatedNotification;
+          _notifications = updatedNotifications;
+        }
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _notificationActionErrors[notification.id] = error is AuthFailure
+            ? error.message
+            : 'Notifikasi belum dapat ditandai dibaca. Coba lagi.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _markingNotificationIds.remove(notification.id);
+        });
+      }
     }
   }
 
@@ -174,7 +218,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       itemCount: _notifications.length,
       itemBuilder: (context, index) {
         final notification = _notifications[index];
-        return _NotificationCard(notification: notification);
+        return _NotificationCard(
+          notification: notification,
+          isMarking: _markingNotificationIds.contains(notification.id),
+          actionError: _notificationActionErrors[notification.id],
+          onMarkAsRead: () => _markNotificationAsRead(notification),
+        );
       },
       separatorBuilder: (context, index) => const SizedBox(height: 12),
     );
@@ -182,9 +231,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 }
 
 class _NotificationCard extends StatelessWidget {
-  const _NotificationCard({required this.notification});
+  const _NotificationCard({
+    required this.notification,
+    required this.isMarking,
+    required this.actionError,
+    required this.onMarkAsRead,
+  });
 
   final AppNotification notification;
+  final bool isMarking;
+  final String? actionError;
+  final VoidCallback onMarkAsRead;
 
   @override
   Widget build(BuildContext context) {
@@ -256,6 +313,35 @@ class _NotificationCard extends StatelessWidget {
                 color: PinjaminColors.deepInk.withValues(alpha: 0.72),
               ),
             ),
+            if (isUnread) ...[
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                key: Key('notifications.item.${notification.id}.markRead'),
+                onPressed: isMarking ? null : onMarkAsRead,
+                icon: isMarking
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.mark_email_read_outlined),
+                label: Text(isMarking ? 'Menyimpan...' : 'Tandai dibaca'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: PinjaminColors.deepInk,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ],
+            if (actionError != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                actionError!,
+                key: Key('notifications.item.${notification.id}.actionError'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: PinjaminColors.deepInk,
+                ),
+              ),
+            ],
           ],
         ),
       ),

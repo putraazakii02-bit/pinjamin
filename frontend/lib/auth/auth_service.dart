@@ -1707,6 +1707,31 @@ class AuthService {
     return List.unmodifiable(notifications);
   }
 
+  Future<AppNotification> markNotificationAsRead(String notificationId) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'PATCH',
+      '/notifications/${Uri.encodeComponent(notificationId)}/read',
+      token: token,
+    );
+    if (response.statusCode != 200) {
+      throw _failureForStatus(response.statusCode);
+    }
+
+    final notification = AppNotification.fromApiJson(
+      _decodeObject(response.body),
+    );
+    if (notification.id != notificationId || notification.isUnread) {
+      throw const AuthFailure('Data notifikasi dari server tidak valid.');
+    }
+
+    return notification;
+  }
+
   Future<List<RentalRequestSummary>> loadMyRentalRequests() {
     return _loadRentalRequests('/my/rental-requests');
   }

@@ -19,4 +19,19 @@ class InAppNotificationController extends Controller
                 ->get()
         );
     }
+
+    public function markAsRead(Request $request, string $notification): InAppNotificationResource
+    {
+        $inAppNotification = $request->user()
+            ->inAppNotifications()
+            ->whereKey($notification)
+            ->firstOrFail();
+
+        if ($inAppNotification->read_at === null) {
+            $inAppNotification->read_at = now();
+            $inAppNotification->save();
+        }
+
+        return new InAppNotificationResource($inAppNotification);
+    }
 }

@@ -66,6 +66,98 @@ void main() {
       find.byKey(const Key('notifications.item.82.status')),
       findsOneWidget,
     );
+    expect(
+      find.byKey(const Key('notifications.item.81.markRead')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('notifications.item.82.markRead')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('marks an unread notification as read with Bearer token', (
+    tester,
+  ) async {
+    final requests = <http.Request>[];
+    final service = _service(
+      MockClient((request) async {
+        requests.add(request);
+        expect(
+          request.headers['authorization'],
+          'Bearer synthetic-notifications-token',
+        );
+        if (request.method == 'GET') {
+          expect(request.url.path, '/api/notifications');
+          return _jsonResponse(_notificationsResponse());
+        }
+
+        expect(request.method, 'PATCH');
+        expect(request.url.path, '/api/notifications/81/read');
+        expect(request.body, isEmpty);
+        final firstNotification =
+            (_notificationsResponse()['data'] as List<Object>).first
+                as Map<String, dynamic>;
+        return _jsonResponse({
+          ...firstNotification,
+          'read_at': '2026-12-14T09:00:00.000000Z',
+        });
+      }),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(_notificationsApp(service));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('notifications.item.81.markRead')));
+    await tester.pumpAndSettle();
+
+    expect(requests, hasLength(2));
+    expect(find.text('Belum dibaca'), findsNothing);
+    expect(find.text('Sudah dibaca'), findsNWidgets(2));
+    expect(
+      find.byKey(const Key('notifications.item.81.markRead')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('keeps notification unread and shows error when marking fails', (
+    tester,
+  ) async {
+    final requests = <http.Request>[];
+    final service = _service(
+      MockClient((request) async {
+        requests.add(request);
+        if (request.method == 'GET') {
+          return _jsonResponse(_notificationsResponse());
+        }
+        expect(request.method, 'PATCH');
+        expect(request.url.path, '/api/notifications/81/read');
+        expect(
+          request.headers['authorization'],
+          'Bearer synthetic-notifications-token',
+        );
+        return _jsonResponse({
+          'message': 'Synthetic failure.',
+        }, statusCode: 500);
+      }),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(_notificationsApp(service));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('notifications.item.81.markRead')));
+    await tester.pumpAndSettle();
+
+    expect(requests, hasLength(2));
+    expect(
+      find.byKey(const Key('notifications.item.81.actionError')),
+      findsOneWidget,
+    );
+    expect(find.text('Belum dibaca'), findsOneWidget);
+    expect(
+      find.byKey(const Key('notifications.item.81.markRead')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('shows loading while notifications are being fetched', (
