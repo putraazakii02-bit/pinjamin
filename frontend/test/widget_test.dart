@@ -57,7 +57,7 @@ void main() {
               'university_name': 'Universitas Widget',
               'study_program': 'Desain Produk',
               'whatsapp_number': '081234567890',
-              'profile_photo_path': null,
+              'profile_photo_url': null,
             },
           });
         }
@@ -248,7 +248,7 @@ void main() {
               'university_name': 'Universitas Widget',
               'study_program': 'Desain Produk',
               'whatsapp_number': '081234567890',
-              'profile_photo_path': null,
+              'profile_photo_url': null,
             },
           }, statusCode: 201);
         }

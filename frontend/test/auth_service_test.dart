@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -62,6 +63,107 @@ void main() {
       },
     );
 
+    test('uploads, reads, and deletes the private profile photo', () async {
+      final tokenStore = MemoryTokenStore()
+        ..value = 'synthetic-profile-photo-token';
+      final requestPaths = <String>[];
+      final service = AuthService(
+        baseUrl: 'http://localhost:8000/api',
+        tokenStore: tokenStore,
+        client: MockClient((request) async {
+          requestPaths.add(request.url.path);
+          expect(
+            _headerValue(request, 'authorization'),
+            'Bearer synthetic-profile-photo-token',
+            reason:
+                'Missing bearer header on ${request.method}; '
+                'headers: ${request.headers.keys.toList()}',
+          );
+          if (request.url.path == '/api/user/profile/photo' &&
+              request.method == 'POST') {
+            expect(
+              request.headers['content-type'],
+              startsWith('multipart/form-data; boundary='),
+            );
+            final body = String.fromCharCodes(request.bodyBytes);
+            expect(body, contains('name="photo"'));
+            expect(body, contains('filename="avatar.png"'));
+            expect(body, isNot(contains('user_id')));
+            expect(body, isNot(contains('profile_photo_path')));
+            return _jsonResponse({
+              'data': {
+                'profile_photo_url':
+                    'http://localhost:8000/api/user/profile/photo',
+              },
+            });
+          }
+          if (request.url.path == '/api/user/profile/photo' &&
+              request.method == 'GET') {
+            expect(request.headers['accept'], 'image/*');
+            return http.Response.bytes(
+              [137, 80, 78, 71],
+              200,
+              headers: const {'content-type': 'image/png'},
+            );
+          }
+          if (request.url.path == '/api/user/profile/photo' &&
+              request.method == 'DELETE') {
+            expect(request.bodyBytes, isEmpty);
+            return _jsonResponse({
+              'data': {'profile_photo_url': null},
+            });
+          }
+
+          fail('Unexpected request: ${request.method} ${request.url.path}');
+        }),
+      );
+      addTearDown(service.close);
+
+      final result = await service.uploadProfilePhoto(
+        PaymentProofFile(
+          name: 'avatar.png',
+          bytes: Uint8List.fromList([1, 2, 3]),
+        ),
+      );
+      final photoUrl = result.photoUrl!;
+      expect(photoUrl, 'http://localhost:8000/api/user/profile/photo');
+      expect(await service.loadProfilePhoto(photoUrl), [137, 80, 78, 71]);
+      await service.deleteProfilePhoto();
+      expect(requestPaths, [
+        '/api/user/profile/photo',
+        '/api/user/profile/photo',
+        '/api/user/profile/photo',
+      ]);
+    });
+
+    test(
+      'rejects unsupported profile photo files and external photo URLs',
+      () async {
+        final service = AuthService(
+          baseUrl: 'http://localhost:8000/api',
+          tokenStore: MemoryTokenStore()..value = 'synthetic-profile-token',
+          client: MockClient((request) async {
+            fail('Unexpected request: ${request.method} ${request.url.path}');
+          }),
+        );
+        addTearDown(service.close);
+
+        await expectLater(
+          service.uploadProfilePhoto(
+            PaymentProofFile(
+              name: 'avatar.webp',
+              bytes: Uint8List.fromList([1]),
+            ),
+          ),
+          throwsA(isA<AuthFailure>()),
+        );
+        await expectLater(
+          service.loadProfilePhoto('https://outside.example/photo.png'),
+          throwsA(isA<AuthFailure>()),
+        );
+      },
+    );
+
     test(
       'registers from its response without fetching the current user',
       () async {
@@ -102,7 +204,7 @@ void main() {
                   'university_name': 'Universitas Contoh',
                   'study_program': 'Teknik Informatika',
                   'whatsapp_number': '081234567890',
-                  'profile_photo_path': null,
+                  'profile_photo_url': null,
                 },
               }, statusCode: 201);
             }
@@ -138,7 +240,7 @@ void main() {
           user.studentProfile?['whatsapp_number'],
           registration.whatsappNumber,
         );
-        expect(user.studentProfile?['profile_photo_path'], isNull);
+        expect(user.studentProfile?['profile_photo_url'], isNull);
         expect(tokenStore.value, 'synthetic-registration-token');
         expect(requests, hasLength(1));
         expect(requests.single.url.path, '/api/auth/register');
@@ -1140,6 +1242,13 @@ void main() {
   });
 }
 
+String? _headerValue(http.BaseRequest request, String name) {
+  for (final entry in request.headers.entries) {
+    if (entry.key.toLowerCase() == name.toLowerCase()) return entry.value;
+  }
+  return null;
+}
+
 Map<String, dynamic> _profileResponse() {
   return {
     'id': 42,
@@ -1153,7 +1262,7 @@ Map<String, dynamic> _profileResponse() {
       'university_name': 'Universitas Contoh',
       'study_program': 'Teknik Informatika',
       'whatsapp_number': '081234567890',
-      'profile_photo_path': null,
+      'profile_photo_url': null,
     },
   };
 }

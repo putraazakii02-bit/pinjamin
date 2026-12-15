@@ -41,14 +41,20 @@ class AuthController extends Controller
             'token' => $token,
             'token_type' => 'Bearer',
             'user' => $user->only(['id', 'name', 'email']),
-            'student_profile' => $studentProfile->only([
-                'user_id',
-                'nim',
-                'university_name',
-                'study_program',
-                'whatsapp_number',
-                'profile_photo_path',
-            ]),
+            'student_profile' => array_merge(
+                $studentProfile->only([
+                    'user_id',
+                    'nim',
+                    'university_name',
+                    'study_program',
+                    'whatsapp_number',
+                ]),
+                [
+                    'profile_photo_url' => $studentProfile->profile_photo_path === null
+                        ? null
+                        : route('api.user.profile-photo'),
+                ],
+            ),
         ], 201);
     }
 

@@ -366,8 +366,10 @@ class _AuthFlowState extends State<AuthFlow> {
       if (_showProfile) {
         return ProfileScreen(
           user: user,
+          authService: widget.authService,
           onBack: _closeProfile,
           onLogout: _logout,
+          onProfilePhotoChanged: _updateProfilePhoto,
         );
       }
 
@@ -439,5 +441,11 @@ class _AuthFlowState extends State<AuthFlow> {
       onSubmit: _login,
       onRegister: _register,
     );
+  }
+
+  void _updateProfilePhoto(String? photoUrl) {
+    final user = _user;
+    if (user == null) return;
+    setState(() => _user = user.withProfilePhotoUrl(photoUrl));
   }
 }

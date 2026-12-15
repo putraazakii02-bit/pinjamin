@@ -197,7 +197,11 @@ class AuthenticatedUser {
         email is! String ||
         (role != null && role is! String) ||
         !json.containsKey('student_profile') ||
-        (profile != null && profile is! Map<String, dynamic>)) {
+        (profile != null && profile is! Map<String, dynamic>) ||
+        (profile is Map<String, dynamic> &&
+            (!profile.containsKey('profile_photo_url') ||
+                (profile['profile_photo_url'] != null &&
+                    profile['profile_photo_url'] is! String)))) {
       throw const AuthFailure('Respons profil dari server tidak valid.');
     }
 
@@ -223,18 +227,18 @@ class AuthenticatedUser {
     }
 
     final userId = profile['user_id'];
-    final photoPath = profile['profile_photo_path'];
+    final photoUrl = profile['profile_photo_url'];
     if (!profile.containsKey('nim') ||
         !profile.containsKey('university_name') ||
         !profile.containsKey('study_program') ||
         !profile.containsKey('whatsapp_number') ||
-        !profile.containsKey('profile_photo_path') ||
+        !profile.containsKey('profile_photo_url') ||
         (userId is! int && userId is! String) ||
         profile['nim'] is! String ||
         profile['university_name'] is! String ||
         profile['study_program'] is! String ||
         profile['whatsapp_number'] is! String ||
-        (photoPath != null && photoPath is! String)) {
+        (photoUrl != null && photoUrl is! String)) {
       throw const AuthFailure('Respons pendaftaran dari server tidak valid.');
     }
 
@@ -243,6 +247,19 @@ class AuthenticatedUser {
       'role': user['role'] ?? 'student',
       'student_profile': profile,
     });
+  }
+
+  AuthenticatedUser withProfilePhotoUrl(String? photoUrl) {
+    final profile = studentProfile;
+    if (profile == null) return this;
+
+    return AuthenticatedUser(
+      id: id,
+      name: name,
+      email: email,
+      role: role,
+      studentProfile: {...profile, 'profile_photo_url': photoUrl},
+    );
   }
 }
 
@@ -1123,6 +1140,13 @@ class PaymentProofFile {
   final Uint8List bytes;
 }
 
+class ProfilePhotoMutationResult {
+  const ProfilePhotoMutationResult({required this.photoUrl, this.warning});
+
+  final String? photoUrl;
+  final String? warning;
+}
+
 class RentalPaymentProof {
   const RentalPaymentProof({required this.bytes, required this.contentType});
 
@@ -1210,6 +1234,112 @@ class AuthService {
     _activeToken = token;
 
     return user;
+  }
+
+  Future<ProfilePhotoMutationResult> uploadProfilePhoto(
+    PaymentProofFile photo,
+  ) async {
+    final extension = photo.name.split('.').last.toLowerCase();
+    if (!const {'jpg', 'jpeg', 'png'}.contains(extension)) {
+      throw const AuthFailure('Format foto harus JPG, JPEG, atau PNG.');
+    }
+    if (photo.bytes.length > 5 * 1024 * 1024) {
+      throw const AuthFailure('Ukuran foto maksimal 5 MB.');
+    }
+
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final request =
+        http.MultipartRequest('POST', Uri.parse('$_baseUrl/user/profile/photo'))
+          ..followRedirects = false
+          ..headers.addAll({
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $token',
+          })
+          ..files.add(
+            http.MultipartFile.fromBytes(
+              'photo',
+              photo.bytes,
+              filename: photo.name,
+            ),
+          );
+    final response = await _sendMultipart(request);
+    if (response.statusCode != 200) {
+      throw _profilePhotoFailure(response);
+    }
+
+    final payload = _decodeObject(response.body);
+    final data = payload['data'];
+    if (data is! Map<String, dynamic> ||
+        !data.containsKey('profile_photo_url')) {
+      throw const AuthFailure('Respons foto profil dari server tidak valid.');
+    }
+    final photoUrl = data['profile_photo_url'];
+    final warning = payload['warning'];
+    if (photoUrl is! String || (warning != null && warning is! String)) {
+      throw const AuthFailure('Respons foto profil dari server tidak valid.');
+    }
+    _protectedImageUri(
+      photoUrl,
+      'URL foto profil berada di origin yang tidak diizinkan.',
+    );
+    return ProfilePhotoMutationResult(
+      photoUrl: photoUrl,
+      warning: warning as String?,
+    );
+  }
+
+  Future<Uint8List> loadProfilePhoto(String photoUrl) async {
+    final imageUri = _protectedImageUri(
+      photoUrl,
+      'URL foto profil berada di origin yang tidak diizinkan.',
+    );
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final request = http.Request('GET', imageUri)
+      ..followRedirects = false
+      ..headers.addAll({'Accept': 'image/*', 'Authorization': 'Bearer $token'});
+    final response = await _sendStreamed(request);
+    if (response.statusCode != 200) {
+      throw _profilePhotoFailure(response);
+    }
+
+    return response.bodyBytes;
+  }
+
+  Future<ProfilePhotoMutationResult> deleteProfilePhoto() async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send('DELETE', '/user/profile/photo', token: token);
+    if (response.statusCode != 200) {
+      throw _profilePhotoFailure(response);
+    }
+
+    final payload = _decodeObject(response.body);
+    final data = payload['data'];
+    if (data is! Map<String, dynamic> ||
+        !data.containsKey('profile_photo_url')) {
+      throw const AuthFailure('Respons foto profil dari server tidak valid.');
+    }
+    final photoUrl = data['profile_photo_url'];
+    final warning = payload['warning'];
+    if (photoUrl != null || (warning != null && warning is! String)) {
+      throw const AuthFailure('Respons foto profil dari server tidak valid.');
+    }
+
+    return ProfilePhotoMutationResult(
+      photoUrl: null,
+      warning: warning as String?,
+    );
   }
 
   Future<AuthenticatedUser> register({
@@ -2595,17 +2725,10 @@ class AuthService {
   }
 
   Future<Uint8List> loadItemImage(String imageUrl) async {
-    final imageUri = Uri.tryParse(imageUrl);
-    final apiUri = Uri.parse(_baseUrl);
-    if (imageUri == null ||
-        !imageUri.hasScheme ||
-        imageUri.host.isEmpty ||
-        (imageUri.scheme != 'http' && imageUri.scheme != 'https') ||
-        !_hasSameOrigin(imageUri, apiUri)) {
-      throw const AuthFailure(
-        'URL gambar berada di origin yang tidak diizinkan.',
-      );
-    }
+    final imageUri = _protectedImageUri(
+      imageUrl,
+      'URL gambar berada di origin yang tidak diizinkan.',
+    );
 
     final token = _activeToken ?? await _tokenStore.read();
     if (token == null || token.isEmpty) {
@@ -2637,6 +2760,39 @@ class AuthService {
     return first.scheme.toLowerCase() == second.scheme.toLowerCase() &&
         first.host.toLowerCase() == second.host.toLowerCase() &&
         _effectivePort(first) == _effectivePort(second);
+  }
+
+  Uri _protectedImageUri(String imageUrl, String failureMessage) {
+    final imageUri = Uri.tryParse(imageUrl);
+    final apiUri = Uri.parse(_baseUrl);
+    if (imageUri == null ||
+        !imageUri.hasScheme ||
+        imageUri.host.isEmpty ||
+        (imageUri.scheme != 'http' && imageUri.scheme != 'https') ||
+        !_hasSameOrigin(imageUri, apiUri)) {
+      throw AuthFailure(failureMessage);
+    }
+
+    return imageUri;
+  }
+
+  AuthFailure _profilePhotoFailure(http.Response response) {
+    final payload = _tryDecodeObject(response.body);
+    final message = payload?['message'];
+    final responseMessage = message is String && message.trim().isNotEmpty
+        ? message
+        : null;
+
+    return switch (response.statusCode) {
+      403 => const AuthFailure('Akun tidak aktif atau tidak dapat digunakan.'),
+      404 => const AuthFailure('Foto profil tidak ditemukan.'),
+      422 => AuthFailure(
+        _firstValidationError(payload) ??
+            responseMessage ??
+            'Pilih foto JPG, JPEG, atau PNG dengan ukuran maksimal 5 MB.',
+      ),
+      _ => _failureForStatus(response.statusCode),
+    };
   }
 
   static int? _effectivePort(Uri uri) {

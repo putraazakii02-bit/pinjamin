@@ -32,7 +32,7 @@ class AuthApiTest extends TestCase
                     'university_name',
                     'study_program',
                     'whatsapp_number',
-                    'profile_photo_path',
+                    'profile_photo_url',
                 ],
             ]);
         $this->assertNotEmpty($response->json('token'));
@@ -180,7 +180,7 @@ class AuthApiTest extends TestCase
             'university_name' => 'Universitas Contoh Pemilik',
             'study_program' => 'Teknik Informatika',
             'whatsapp_number' => '082222222222',
-            'profile_photo_path' => null,
+            'profile_photo_url' => null,
         ]);
         $token = $user->createToken('auth-api-test')->plainTextToken;
 
@@ -199,7 +199,7 @@ class AuthApiTest extends TestCase
             'university_name' => 'Universitas Contoh Pemilik',
             'study_program' => 'Teknik Informatika',
             'whatsapp_number' => '082222222222',
-            'profile_photo_path' => null,
+            'profile_photo_url' => null,
         ];
         $actualProfile = $response->json('student_profile');
         $this->assertIsArray($actualProfile);
@@ -268,7 +268,7 @@ class AuthApiTest extends TestCase
     {
         return array_merge([
             'name' => 'Test Student',
-            'email' => 'student-' . Str::uuid() . '@example.test',
+            'email' => 'student-'.Str::uuid().'@example.test',
             'password' => 'StrongPass123!',
             'password_confirmation' => 'StrongPass123!',
             'nim' => $this->uniqueNim(),
@@ -280,6 +280,6 @@ class AuthApiTest extends TestCase
 
     private function uniqueNim(): string
     {
-        return 'NIM' . strtoupper(substr(str_replace('-', '', (string) Str::uuid()), 0, 20));
+        return 'NIM'.strtoupper(substr(str_replace('-', '', (string) Str::uuid()), 0, 20));
     }
 }

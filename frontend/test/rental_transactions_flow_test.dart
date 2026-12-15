@@ -35,7 +35,7 @@ void main() {
               'university_name': 'Universitas Contoh',
               'study_program': 'Teknik Informatika',
               'whatsapp_number': '08000000000',
-              'profile_photo_path': null,
+              'profile_photo_url': null,
             },
           }),
           '/api/items' => _jsonResponse({'data': <Object>[]}),

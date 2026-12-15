@@ -1,13 +1,13 @@
 <?php
 
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\Admin\CategoryController as AdminCategoryController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\InAppNotificationController;
 use App\Http\Controllers\Api\ItemController;
 use App\Http\Controllers\Api\ItemImageController;
 use App\Http\Controllers\Api\PaymentController;
+use App\Http\Controllers\Api\ProfilePhotoController;
 use App\Http\Controllers\Api\RentalExtensionController;
 use App\Http\Controllers\Api\RentalExtensionPaymentController;
 use App\Http\Controllers\Api\RentalNegotiationController;
@@ -15,7 +15,8 @@ use App\Http\Controllers\Api\RentalRequestController;
 use App\Http\Controllers\Api\RentalTransactionHandoverController;
 use App\Http\Controllers\Api\RentalTransactionQueryController;
 use App\Http\Controllers\Api\RentalTransactionReturnController;
-use App\Http\Controllers\Api\Admin\CategoryController as AdminCategoryController;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 
 Route::get('/categories', [CategoryController::class, 'index']);
 Route::get('/categories/{category}', [CategoryController::class, 'show']);
@@ -31,6 +32,10 @@ Route::prefix('admin')
 
 Route::middleware(['auth:sanctum', 'active.account'])
     ->group(function (): void {
+        Route::get('/user/profile/photo', [ProfilePhotoController::class, 'show'])
+            ->name('api.user.profile-photo');
+        Route::post('/user/profile/photo', [ProfilePhotoController::class, 'store']);
+        Route::delete('/user/profile/photo', [ProfilePhotoController::class, 'destroy']);
         Route::get('/notifications', [InAppNotificationController::class, 'index']);
         Route::patch('/notifications/{notification}/read', [InAppNotificationController::class, 'markAsRead']);
         Route::get('/items', [ItemController::class, 'index']);
@@ -127,14 +132,22 @@ Route::get('/user', function (Request $request) {
     return response()->json(array_merge(
         $user->makeHidden(['password', 'remember_token'])->toArray(),
         [
-            'student_profile' => $studentProfile?->only([
-                'user_id',
-                'nim',
-                'university_name',
-                'study_program',
-                'whatsapp_number',
-                'profile_photo_path',
-            ]),
+            'student_profile' => $studentProfile === null
+                ? null
+                : array_merge(
+                    $studentProfile->only([
+                        'user_id',
+                        'nim',
+                        'university_name',
+                        'study_program',
+                        'whatsapp_number',
+                    ]),
+                    [
+                        'profile_photo_url' => $studentProfile->profile_photo_path === null
+                            ? null
+                            : route('api.user.profile-photo'),
+                    ],
+                ),
         ],
     ));
 })->middleware(['auth:sanctum', 'active.account']);
