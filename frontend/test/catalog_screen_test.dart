@@ -49,6 +49,21 @@ void main() {
     expect(requests, hasLength(1));
   });
 
+  testWidgets('formats the daily price in the catalog', (tester) async {
+    final service = _service(
+      MockClient(
+        (_) async =>
+            _itemResponse(title: 'Decimal price item', dailyPrice: '25500.50'),
+      ),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(_catalogApp(service));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rp 25.500,50 / hari'), findsOneWidget);
+  });
+
   testWidgets('shows error and retries the catalog request', (tester) async {
     var requestCount = 0;
     final service = _service(
@@ -240,7 +255,11 @@ http.Response _jsonResponse(Object body, {int statusCode = 200}) {
   );
 }
 
-http.Response _itemResponse({required String title, int id = 27}) {
+http.Response _itemResponse({
+  required String title,
+  int id = 27,
+  String dailyPrice = '25000.00',
+}) {
   return _jsonResponse({
     'data': [
       {
@@ -249,7 +268,7 @@ http.Response _itemResponse({required String title, int id = 27}) {
         'category_id': 3,
         'title': title,
         'description': 'Catalog test description.',
-        'daily_price': '25000.00',
+        'daily_price': dailyPrice,
         'item_condition': 'like_new',
         'condition_notes': null,
         'listing_status': 'active',

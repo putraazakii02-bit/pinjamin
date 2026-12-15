@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_service.dart';
+import '../formatters/daily_price_formatter.dart';
 import '../theme/pinjamin_colors.dart';
 import '../widgets/pinjamin_background.dart';
 
@@ -402,7 +403,7 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
                             ),
                             const SizedBox(height: 5),
                             Text(
-                              '${item.listingStatus} · Rp ${item.dailyPrice} / hari',
+                              '${item.listingStatus} · ${formatDailyPrice(item.dailyPrice)} / hari',
                               key: Key('myItems.item.${item.id}.status'),
                             ),
                             const SizedBox(height: 8),

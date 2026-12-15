@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_service.dart';
+import '../formatters/daily_price_formatter.dart';
 import '../theme/pinjamin_colors.dart';
 import '../widgets/pinjamin_background.dart';
 
@@ -208,7 +209,7 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Rp ${item.dailyPrice} / hari',
+                      '${formatDailyPrice(item.dailyPrice)} / hari',
                       key: const Key('itemDetail.price'),
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         color: PinjaminColors.deepInk,

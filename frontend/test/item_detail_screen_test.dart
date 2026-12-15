@@ -58,6 +58,7 @@ void main() {
 
     expect(find.byKey(const Key('itemDetail.title')), findsOneWidget);
     expect(find.text('Kamera Analog'), findsOneWidget);
+    expect(find.text('Rp 25.000 / hari'), findsOneWidget);
     expect(requestCount, 2);
   });
 

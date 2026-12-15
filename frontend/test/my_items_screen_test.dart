@@ -24,7 +24,7 @@ void main() {
         return _jsonResponse({
           'data': [
             _itemJson(id: 11, status: 'active'),
-            _itemJson(id: 12, status: 'inactive'),
+            _itemJson(id: 12, status: 'inactive', dailyPrice: '25500.50'),
             _itemJson(id: 13, status: 'archived'),
           ],
         });
@@ -39,9 +39,9 @@ void main() {
     expect(find.text('Barang 11'), findsOneWidget);
     expect(find.text('Barang 12'), findsOneWidget);
     expect(find.text('Barang 13'), findsOneWidget);
-    expect(find.text('active · Rp 25000.00 / hari'), findsOneWidget);
-    expect(find.text('inactive · Rp 25000.00 / hari'), findsOneWidget);
-    expect(find.text('archived · Rp 25000.00 / hari'), findsOneWidget);
+    expect(find.text('active · Rp 25.000 / hari'), findsOneWidget);
+    expect(find.text('inactive · Rp 25.500,50 / hari'), findsOneWidget);
+    expect(find.text('archived · Rp 25.000 / hari'), findsOneWidget);
     expect(requests, hasLength(1));
   });
 
@@ -204,7 +204,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Perubahan barang berhasil disimpan.'), findsOneWidget);
-    expect(find.text('archived · Rp 25000.00 / hari'), findsOneWidget);
+    expect(find.text('archived · Rp 25.000 / hari'), findsOneWidget);
     expect(
       requests.where((request) => request.method == 'PATCH'),
       hasLength(1),
@@ -762,6 +762,7 @@ Map<String, dynamic> _itemJson({
   int id = 21,
   String status = 'active',
   int ownerId = 8,
+  String dailyPrice = '25000.00',
   List<Map<String, dynamic>> images = const [],
 }) {
   return {
@@ -770,7 +771,7 @@ Map<String, dynamic> _itemJson({
     'category_id': 3,
     'title': id == 21 ? 'Tripod sintetis' : 'Barang $id',
     'description': 'Deskripsi barang.',
-    'daily_price': '25000.00',
+    'daily_price': dailyPrice,
     'item_condition': 'good',
     'condition_notes': 'Catatan barang.',
     'listing_status': status,

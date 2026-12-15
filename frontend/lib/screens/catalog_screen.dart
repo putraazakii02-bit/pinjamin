@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_service.dart';
+import '../formatters/daily_price_formatter.dart';
 import '../theme/pinjamin_colors.dart';
 import '../widgets/pinjamin_background.dart';
 
@@ -474,7 +475,7 @@ class _CatalogItemCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          'Rp ${item.dailyPrice} / hari',
+                          '${formatDailyPrice(item.dailyPrice)} / hari',
                           textAlign: TextAlign.end,
                           style: Theme.of(context).textTheme.titleSmall
                               ?.copyWith(
