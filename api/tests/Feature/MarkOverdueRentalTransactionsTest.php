@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\InAppNotification;
 use App\Models\Item;
 use App\Models\RentalNegotiation;
 use App\Models\RentalRequest;
@@ -10,6 +11,7 @@ use App\Models\RentalTransaction;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -31,6 +33,32 @@ class MarkOverdueRentalTransactionsTest extends TestCase
             'id' => $transaction->id,
             'status' => 'overdue',
         ], 'mysql');
+        $this->assertOverdueNotificationCount($transaction, 1);
+        $item = Item::on('mysql')->withTrashed()->findOrFail($transaction->item_id);
+
+$borrowerNotification = InAppNotification::on('mysql')
+    ->where('user_id', $transaction->borrower_id)
+    ->where('type', 'rental_transaction')
+    ->where('data->transaction_id', $transaction->getKey())
+    ->where('data->action', 'overdue')
+    ->firstOrFail();
+
+$ownerNotification = InAppNotification::on('mysql')
+    ->where('user_id', $transaction->owner_id)
+    ->where('type', 'rental_transaction')
+    ->where('data->transaction_id', $transaction->getKey())
+    ->where('data->action', 'overdue')
+    ->firstOrFail();
+
+$this->assertSame(
+    'Masa sewa barang '.$item->title.' telah berakhir. Segera koordinasikan pengembalian dengan pemilik.',
+    $borrowerNotification->body
+);
+
+$this->assertSame(
+    'Masa sewa barang '.$item->title.' telah berakhir. Silakan koordinasikan pengembalian dengan peminjam.',
+    $ownerNotification->body
+);
     }
 
     public function test_overdue_at_uses_the_frozen_check_time(): void
@@ -74,6 +102,7 @@ class MarkOverdueRentalTransactionsTest extends TestCase
             'status' => 'active',
             'overdue_at' => null,
         ], 'mysql');
+        $this->assertOverdueNotificationCount($transaction, 0);
     }
 
     public function test_non_active_transactions_are_not_changed_when_past_due(): void
@@ -119,6 +148,7 @@ class MarkOverdueRentalTransactionsTest extends TestCase
 
         $this->runCommand(1);
         $transaction->refresh();
+        $this->assertOverdueNotificationCount($transaction, 1);
         $firstOverdueAt = $transaction->overdue_at->toDateTimeString();
         $firstUpdatedAt = $transaction->updated_at->toDateTimeString();
 
@@ -129,6 +159,87 @@ class MarkOverdueRentalTransactionsTest extends TestCase
         $this->assertSame('overdue', $transaction->status);
         $this->assertSame($firstOverdueAt, $transaction->overdue_at->toDateTimeString());
         $this->assertSame($firstUpdatedAt, $transaction->updated_at->toDateTimeString());
+        $this->assertOverdueNotificationCount($transaction, 1);
+    }
+
+    public function test_notification_failure_rolls_back_status_and_notifications(): void
+    {
+        $checkedAt = CarbonImmutable::parse('2035-05-10 09:00:00', 'UTC');
+        $this->travelTo($checkedAt);
+        $transaction = $this->createTransaction('active', $checkedAt->subHour());
+        $eventName = 'eloquent.created: '.InAppNotification::class;
+
+        Event::listen($eventName, static function (): void {
+            throw new \RuntimeException('Simulated notification creation failure.');
+        });
+
+        try {
+    \Illuminate\Support\Facades\Artisan::call(
+        'rental-transactions:mark-overdue'
+    );
+
+    $this->fail('Expected notification creation failure.');
+} catch (\RuntimeException $exception) {
+    $this->assertSame(
+        'Simulated notification creation failure.',
+        $exception->getMessage()
+    );
+} finally {
+    Event::forget($eventName);
+}
+
+        $transaction->refresh();
+        $this->assertSame('active', $transaction->status);
+        $this->assertNull($transaction->overdue_at);
+        $this->assertOverdueNotificationCount($transaction, 0);
+    }
+
+    public function test_soft_deleted_item_still_receives_overdue_notifications_with_item_identity(): void
+    {
+        $checkedAt = CarbonImmutable::parse('2035-05-10 09:00:00', 'UTC');
+        $this->travelTo($checkedAt);
+        $transaction = $this->createTransaction('active', $checkedAt->subHour());
+        $item = Item::on('mysql')->withTrashed()->findOrFail($transaction->item_id);
+        $item->delete();
+
+        $this->runCommand(1);
+
+        $this->assertOverdueNotificationCount($transaction, 1);
+        $notifications = InAppNotification::on('mysql')
+            ->where('type', 'rental_transaction')
+            ->where('data->transaction_id', $transaction->getKey())
+            ->where('data->action', 'overdue')
+            ->get();
+
+        foreach ($notifications as $notification) {
+            $this->assertSame((string) $item->getKey(), (string) $notification->data['item']['id']);
+            $this->assertSame($item->title, $notification->data['item']['title']);
+        }
+    }
+
+    public function test_returned_active_transaction_can_notify_for_a_later_overdue_transition(): void
+    {
+        $firstCheckedAt = CarbonImmutable::parse('2035-05-10 09:00:00', 'UTC');
+        $this->travelTo($firstCheckedAt);
+        $transaction = $this->createTransaction('active', $firstCheckedAt->subHour());
+
+        $this->runCommand(1);
+        $this->assertOverdueNotificationCount($transaction, 1);
+
+        $secondCheckedAt = $firstCheckedAt->addDay();
+        $this->travelTo($secondCheckedAt);
+        $transaction->refresh();
+        $transaction->status = 'active';
+        $transaction->due_at = $secondCheckedAt->subHour();
+        $transaction->overdue_at = null;
+        $transaction->save();
+
+        $this->runCommand(1);
+
+        $transaction->refresh();
+        $this->assertSame('overdue', $transaction->status);
+        $this->assertSame($secondCheckedAt->toDateTimeString(), $transaction->overdue_at->toDateTimeString());
+        $this->assertOverdueNotificationCount($transaction, 2);
     }
 
     public function test_command_succeeds_when_no_transaction_is_eligible(): void
@@ -141,6 +252,27 @@ class MarkOverdueRentalTransactionsTest extends TestCase
         $this->artisan('rental-transactions:mark-overdue')
             ->expectsOutput("Marked {$count} rental transaction(s) as overdue.")
             ->assertExitCode(0);
+    }
+
+    private function assertOverdueNotificationCount(RentalTransaction $transaction, int $perRecipient): void
+    {
+        $notifications = InAppNotification::on('mysql')
+            ->where('type', 'rental_transaction')
+            ->where('data->transaction_id', $transaction->getKey())
+            ->where('data->action', 'overdue')
+            ->get();
+
+        $this->assertCount($perRecipient * 2, $notifications);
+        $this->assertSame($perRecipient, $notifications->where('user_id', $transaction->borrower_id)->count());
+        $this->assertSame($perRecipient, $notifications->where('user_id', $transaction->owner_id)->count());
+
+        $item = Item::on('mysql')->withTrashed()->findOrFail($transaction->item_id);
+
+        foreach ($notifications as $notification) {
+            $this->assertSame((string) $transaction->getKey(), (string) $notification->data['transaction_id']);
+            $this->assertSame((string) $item->getKey(), (string) $notification->data['item']['id']);
+            $this->assertSame($item->title, $notification->data['item']['title']);
+        }
     }
 
     private function createTransaction(
