@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../screens/catalog_screen.dart';
+import '../screens/admin_categories_screen.dart';
 import '../screens/item_detail_screen.dart';
 import '../screens/login_screen.dart';
 import '../screens/my_items_screen.dart';
@@ -31,6 +32,7 @@ class _AuthFlowState extends State<AuthFlow> {
   bool _showRentalTransactions = false;
   bool _showNotifications = false;
   bool _showMyItems = false;
+  bool _showAdminCategories = false;
   String? _selectedItemId;
   String? _selectedRentalRequestId;
   String? _selectedRentalTransactionId;
@@ -52,6 +54,7 @@ class _AuthFlowState extends State<AuthFlow> {
         _showRentalTransactions = false;
         _showNotifications = false;
         _showMyItems = false;
+        _showAdminCategories = false;
         _selectedItemId = null;
         _selectedRentalRequestId = null;
         _selectedRentalTransactionId = null;
@@ -85,6 +88,7 @@ class _AuthFlowState extends State<AuthFlow> {
         _showRentalTransactions = false;
         _showNotifications = false;
         _showMyItems = false;
+        _showAdminCategories = false;
         _selectedItemId = null;
         _selectedRentalRequestId = null;
         _selectedRentalTransactionId = null;
@@ -117,6 +121,7 @@ class _AuthFlowState extends State<AuthFlow> {
         _showRentalTransactions = false;
         _showNotifications = false;
         _showMyItems = false;
+        _showAdminCategories = false;
         _selectedItemId = null;
         _selectedRentalRequestId = null;
         _selectedRentalTransactionId = null;
@@ -148,6 +153,7 @@ class _AuthFlowState extends State<AuthFlow> {
       _showRentalTransactions = false;
       _showNotifications = false;
       _showMyItems = false;
+      _showAdminCategories = false;
       _selectedItemId = null;
       _selectedRentalRequestId = null;
       _selectedRentalTransactionId = null;
@@ -238,10 +244,30 @@ class _AuthFlowState extends State<AuthFlow> {
       _showRentalTransactions = false;
       _showNotifications = true;
       _showMyItems = false;
+      _showAdminCategories = false;
       _selectedItemId = null;
       _selectedRentalRequestId = null;
       _selectedRentalTransactionId = null;
     });
+  }
+
+  void _openAdminCategories() {
+    if (_user?.role != 'admin') return;
+    setState(() {
+      _showProfile = false;
+      _showRentalRequests = false;
+      _showRentalTransactions = false;
+      _showNotifications = false;
+      _showMyItems = false;
+      _showAdminCategories = true;
+      _selectedItemId = null;
+      _selectedRentalRequestId = null;
+      _selectedRentalTransactionId = null;
+    });
+  }
+
+  void _closeAdminCategories() {
+    setState(() => _showAdminCategories = false);
   }
 
   void _openMyItems() {
@@ -314,6 +340,14 @@ class _AuthFlowState extends State<AuthFlow> {
 
     final user = _user;
     if (user != null) {
+      if (_showAdminCategories && user.role == 'admin') {
+        return AdminCategoriesScreen(
+          user: user,
+          authService: widget.authService,
+          onBack: _closeAdminCategories,
+        );
+      }
+
       if (_showMyItems && user.role == 'student') {
         return MyItemsScreen(
           user: user,
@@ -392,6 +426,9 @@ class _AuthFlowState extends State<AuthFlow> {
             : null,
         onOpenRentalTransactions: user.role == 'student'
             ? _openRentalTransactions
+            : null,
+        onOpenAdminCategories: user.role == 'admin'
+            ? _openAdminCategories
             : null,
       );
     }

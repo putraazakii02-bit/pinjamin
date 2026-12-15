@@ -303,6 +303,38 @@ class ItemCategory {
   }
 }
 
+class AdminCategory {
+  const AdminCategory({
+    required this.id,
+    required this.name,
+    required this.description,
+    required this.isActive,
+  });
+
+  final String id;
+  final String name;
+  final String? description;
+  final bool isActive;
+
+  factory AdminCategory.fromApiJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final description = json['description'];
+    if ((id is! int && id is! String) ||
+        json['name'] is! String ||
+        (description != null && description is! String) ||
+        json['is_active'] is! bool) {
+      throw const AuthFailure('Data kategori admin dari server tidak valid.');
+    }
+
+    return AdminCategory(
+      id: id.toString(),
+      name: json['name'] as String,
+      description: description as String?,
+      isActive: json['is_active'] as bool,
+    );
+  }
+}
+
 class CatalogItem {
   const CatalogItem({
     required this.id,
@@ -1316,6 +1348,106 @@ class AuthService {
     return List.unmodifiable(categories);
   }
 
+  Future<List<AdminCategory>> loadAdminCategories() async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send('GET', '/admin/categories', token: token);
+    if (response.statusCode != 200) {
+      throw _adminCategoryFailure(response);
+    }
+
+    final rawCategories = _decodeObject(response.body)['data'];
+    if (rawCategories is! List) {
+      throw const AuthFailure('Data kategori admin dari server tidak valid.');
+    }
+
+    return List.unmodifiable(
+      rawCategories.map((rawCategory) {
+        if (rawCategory is! Map<String, dynamic>) {
+          throw const AuthFailure(
+            'Data kategori admin dari server tidak valid.',
+          );
+        }
+        return AdminCategory.fromApiJson(rawCategory);
+      }),
+    );
+  }
+
+  Future<AdminCategory> createAdminCategory({
+    required String name,
+    required String? description,
+  }) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'POST',
+      '/admin/categories',
+      token: token,
+      body: {'name': name, 'description': description},
+    );
+    if (response.statusCode != 201) {
+      throw _adminCategoryFailure(response);
+    }
+    return _adminCategoryFromResponse(response);
+  }
+
+  Future<AdminCategory> updateAdminCategory({
+    required String categoryId,
+    required String name,
+    required String? description,
+  }) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'PATCH',
+      '/admin/categories/${Uri.encodeComponent(categoryId)}',
+      token: token,
+      body: {'name': name, 'description': description},
+    );
+    if (response.statusCode != 200) {
+      throw _adminCategoryFailure(response);
+    }
+    return _adminCategoryFromResponse(response);
+  }
+
+  Future<AdminCategory> updateAdminCategoryStatus({
+    required String categoryId,
+    required bool isActive,
+  }) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'PATCH',
+      '/admin/categories/${Uri.encodeComponent(categoryId)}/status',
+      token: token,
+      body: {'is_active': isActive},
+    );
+    if (response.statusCode != 200) {
+      throw _adminCategoryFailure(response);
+    }
+    return _adminCategoryFromResponse(response);
+  }
+
+  AdminCategory _adminCategoryFromResponse(http.Response response) {
+    final rawCategory = _decodeObject(response.body)['data'];
+    if (rawCategory is! Map<String, dynamic>) {
+      throw const AuthFailure('Data kategori admin dari server tidak valid.');
+    }
+    return AdminCategory.fromApiJson(rawCategory);
+  }
+
   Future<CatalogItem> createItem({
     required String categoryId,
     required String title,
@@ -1519,6 +1651,31 @@ class AuthService {
       422 => const AuthFailure('Periksa kembali data barang yang dimasukkan.'),
       >= 500 => const AuthFailure('Server sedang bermasalah. Coba lagi nanti.'),
       _ => const AuthFailure('Permintaan barang tidak dapat diproses.'),
+    };
+  }
+
+  AuthFailure _adminCategoryFailure(http.Response response) {
+    final payload = _tryDecodeObject(response.body);
+    final message = payload?['message'];
+    final responseMessage = message is String && message.trim().isNotEmpty
+        ? message
+        : null;
+
+    return switch (response.statusCode) {
+      401 => const AuthFailure('Sesi tidak valid. Silakan masuk kembali.'),
+      403 => AuthFailure(
+        responseMessage ?? 'Akses pengelolaan kategori ditolak.',
+      ),
+      404 => AuthFailure(responseMessage ?? 'Kategori tidak ditemukan.'),
+      422 => AuthFailure(
+        _firstValidationError(payload) ??
+            (responseMessage == 'The given data was invalid.'
+                ? null
+                : responseMessage) ??
+            'Periksa kembali nama dan deskripsi kategori.',
+      ),
+      >= 500 => const AuthFailure('Server sedang bermasalah. Coba lagi nanti.'),
+      _ => AuthFailure(responseMessage ?? 'Kategori tidak dapat diproses.'),
     };
   }
 

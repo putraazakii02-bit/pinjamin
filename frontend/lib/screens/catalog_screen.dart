@@ -16,6 +16,7 @@ class CatalogScreen extends StatefulWidget {
     this.onOpenNotifications,
     this.onOpenRentalRequests,
     this.onOpenRentalTransactions,
+    this.onOpenAdminCategories,
   });
 
   final AuthService authService;
@@ -25,6 +26,7 @@ class CatalogScreen extends StatefulWidget {
   final VoidCallback? onOpenNotifications;
   final VoidCallback? onOpenRentalRequests;
   final VoidCallback? onOpenRentalTransactions;
+  final VoidCallback? onOpenAdminCategories;
 
   @override
   State<CatalogScreen> createState() => _CatalogScreenState();
@@ -156,7 +158,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
         if (widget.onOpenMyItems != null ||
             widget.onOpenNotifications != null ||
             widget.onOpenRentalRequests != null ||
-            widget.onOpenRentalTransactions != null)
+            widget.onOpenRentalTransactions != null ||
+            widget.onOpenAdminCategories != null)
           Align(
             alignment: Alignment.centerRight,
             child: Padding(
@@ -218,6 +221,21 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       onPressed: widget.onOpenRentalTransactions,
                       icon: const Icon(Icons.receipt_long_rounded, size: 18),
                       label: const Text('Transaksi'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: PinjaminColors.deepInk,
+                        backgroundColor: Colors.white.withValues(alpha: 0.72),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
+                  if (widget.onOpenAdminCategories != null)
+                    TextButton.icon(
+                      key: const Key('catalog.adminCategories'),
+                      onPressed: widget.onOpenAdminCategories,
+                      icon: const Icon(Icons.category_outlined, size: 18),
+                      label: const Text('Kelola kategori'),
                       style: TextButton.styleFrom(
                         foregroundColor: PinjaminColors.deepInk,
                         backgroundColor: Colors.white.withValues(alpha: 0.72),
