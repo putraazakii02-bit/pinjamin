@@ -234,6 +234,184 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('cancels a request only after confirmation and reloads detail', (
+    tester,
+  ) async {
+    var getCount = 0;
+    var cancelCount = 0;
+    final service = AuthService(
+      baseUrl: 'http://localhost:8000/api',
+      tokenStore: _MemoryTokenStore()..value = 'synthetic-cancel-token',
+      client: MockClient((request) async {
+        expect(
+          request.headers['authorization'],
+          'Bearer synthetic-cancel-token',
+        );
+        if (request.method == 'GET') {
+          expect(request.url.path, '/api/rental-requests/64');
+          getCount++;
+          return _jsonResponse(
+            _detailsResponse(
+              requestStatus: getCount == 1 ? 'negotiating' : 'cancelled',
+              cancelledAt: getCount == 1 ? null : '2035-05-01T10:02:00.000000Z',
+            ),
+          );
+        }
+
+        expect(request.method, 'PATCH');
+        expect(request.url.path, '/api/rental-requests/64/cancel');
+        expect(request.body, isEmpty);
+        cancelCount++;
+        return _jsonResponse({
+          'data': _detailsResponse(
+            requestStatus: 'cancelled',
+            cancelledAt: '2035-05-01T10:02:00.000000Z',
+          ),
+        });
+      }),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(_app(service, userId: '10'));
+    await tester.pumpAndSettle();
+    await _scrollToActions(tester);
+
+    final cancelButton = find.byKey(const Key('rentalRequestDetail.cancel'));
+    expect(cancelButton, findsOneWidget);
+    await tester.tap(cancelButton);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('rentalRequestDetail.cancel.confirm')),
+      findsOneWidget,
+    );
+    expect(cancelCount, 0);
+
+    await tester.tap(
+      find.byKey(const Key('rentalRequestDetail.cancel.dismiss')),
+    );
+    await tester.pumpAndSettle();
+    expect(cancelCount, 0);
+
+    await tester.tap(cancelButton);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('rentalRequestDetail.cancel.confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(cancelCount, 1);
+    expect(getCount, 2);
+    expect(find.text('Dibatalkan'), findsOneWidget);
+    expect(cancelButton, findsNothing);
+  });
+
+  testWidgets('hides cancellation from owner, admin, and other statuses', (
+    tester,
+  ) async {
+    var requestStatus = 'negotiating';
+    final service = AuthService(
+      baseUrl: 'http://localhost:8000/api',
+      tokenStore: _MemoryTokenStore()..value = 'synthetic-cancel-visibility',
+      client: MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(
+          request.headers['authorization'],
+          'Bearer synthetic-cancel-visibility',
+        );
+        return _jsonResponse(_detailsResponse(requestStatus: requestStatus));
+      }),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(_app(service, userId: '9'));
+    await tester.pumpAndSettle();
+    await _scrollToActions(tester);
+    expect(find.byKey(const Key('rentalRequestDetail.cancel')), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    requestStatus = 'negotiating';
+    await tester.pumpWidget(_app(service, userId: '10', role: 'admin'));
+    await tester.pumpAndSettle();
+    await _scrollToActions(tester);
+    expect(find.byKey(const Key('rentalRequestDetail.cancel')), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    requestStatus = 'accepted';
+    await tester.pumpWidget(_app(service, userId: '10'));
+    await tester.pumpAndSettle();
+    await _scrollToActions(tester);
+    expect(find.byKey(const Key('rentalRequestDetail.cancel')), findsNothing);
+  });
+
+  testWidgets('shows cancellation for the borrower on a pending request', (
+    tester,
+  ) async {
+    final service = AuthService(
+      baseUrl: 'http://localhost:8000/api',
+      tokenStore: _MemoryTokenStore()..value = 'synthetic-pending-cancel',
+      client: MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(
+          request.headers['authorization'],
+          'Bearer synthetic-pending-cancel',
+        );
+        return _jsonResponse(_detailsResponse(requestStatus: 'pending'));
+      }),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(_app(service, userId: '10'));
+    await tester.pumpAndSettle();
+    await _scrollToActions(tester);
+    expect(find.byKey(const Key('rentalRequestDetail.cancel')), findsOneWidget);
+  });
+
+  testWidgets('shows the server cancellation conflict message', (tester) async {
+    var patchCount = 0;
+    final service = AuthService(
+      baseUrl: 'http://localhost:8000/api',
+      tokenStore: _MemoryTokenStore()..value = 'synthetic-cancel-conflict',
+      client: MockClient((request) async {
+        expect(
+          request.headers['authorization'],
+          'Bearer synthetic-cancel-conflict',
+        );
+        if (request.method == 'GET') {
+          return _jsonResponse(_detailsResponse());
+        }
+
+        expect(request.method, 'PATCH');
+        expect(request.url.path, '/api/rental-requests/64/cancel');
+        patchCount++;
+        return _jsonResponse({
+          'message':
+              'Rental Request tidak dapat dibatalkan pada status saat ini.',
+        }, 409);
+      }),
+    );
+    addTearDown(service.close);
+
+    await tester.pumpWidget(_app(service, userId: '10'));
+    await tester.pumpAndSettle();
+    await _scrollToActions(tester);
+    await tester.tap(find.byKey(const Key('rentalRequestDetail.cancel')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('rentalRequestDetail.cancel.confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(patchCount, 1);
+    expect(
+      find.text('Rental Request tidak dapat dibatalkan pada status saat ini.'),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('rentalRequestDetail.actionError')),
+      findsOneWidget,
+    );
+  });
 }
 
 Future<void> _scrollToActions(WidgetTester tester) async {
@@ -244,15 +422,19 @@ Future<void> _scrollToActions(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-Widget _app(AuthService service) {
+Widget _app(
+  AuthService service, {
+  String userId = '9',
+  String role = 'student',
+}) {
   return MaterialApp(
     home: RentalRequestDetailScreen(
       rentalRequestId: '64',
-      user: const AuthenticatedUser(
-        id: '9',
-        name: 'Synthetic Owner',
-        email: 'owner@example.test',
-        role: 'student',
+      user: AuthenticatedUser(
+        id: userId,
+        name: role == 'admin' ? 'Synthetic Admin' : 'Synthetic User',
+        email: 'user@example.test',
+        role: role,
         studentProfile: null,
       ),
       authService: service,
@@ -267,6 +449,7 @@ Map<String, dynamic> _detailsResponse({
   int proposerId = 10,
   int? respondedBy,
   String? respondedAt,
+  String? cancelledAt,
 }) {
   final negotiation = {
     'id': 76,
@@ -287,7 +470,7 @@ Map<String, dynamic> _detailsResponse({
       'borrower_id': 10,
       'request_message': 'Pesan pengajuan sintetis.',
       'status': requestStatus,
-      'cancelled_at': null,
+      'cancelled_at': cancelledAt,
       'created_at': '2035-05-01T10:00:00.000000Z',
       'item': {
         'id': 27,

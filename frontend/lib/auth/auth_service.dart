@@ -2176,6 +2176,22 @@ class AuthService {
     return RentalRequestDetails.fromApiJson(rawRequest);
   }
 
+  Future<void> cancelRentalRequest(String rentalRequestId) async {
+    final token = _activeToken ?? await _tokenStore.read();
+    if (token == null || token.isEmpty) {
+      throw const AuthFailure('Sesi tidak tersedia. Silakan masuk kembali.');
+    }
+
+    final response = await _send(
+      'PATCH',
+      '/rental-requests/${Uri.encodeComponent(rentalRequestId)}/cancel',
+      token: token,
+    );
+    if (response.statusCode != 200) {
+      throw _rentalRequestFailure(response);
+    }
+  }
+
   Future<List<ConversationMessage>> loadConversationMessages(
     String rentalRequestId,
   ) async {

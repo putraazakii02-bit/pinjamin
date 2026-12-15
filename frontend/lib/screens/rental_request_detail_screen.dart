@@ -108,6 +108,40 @@ class _RentalRequestDetailScreenState extends State<RentalRequestDetailScreen> {
     }
   }
 
+  bool _canCancelRequest(RentalRequestDetails details) =>
+      widget.user.role == 'student' &&
+      widget.user.id == details.borrower.id &&
+      (details.status == 'pending' || details.status == 'negotiating');
+
+  Future<void> _confirmCancellation(RentalRequestDetails details) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Batalkan pengajuan?'),
+        content: Text(
+          'Pengajuan sewa untuk "${details.item.title}" akan dibatalkan.',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('rentalRequestDetail.cancel.dismiss'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Kembali'),
+          ),
+          FilledButton(
+            key: const Key('rentalRequestDetail.cancel.confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Batalkan pengajuan'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    await _performAction(
+      () => widget.authService.cancelRentalRequest(details.id),
+    );
+  }
+
   void _beginCounterOffer(RentalNegotiationDetails offer) {
     final now = DateTime.now();
     var startAt = offer.proposedStartAt.toLocal();
@@ -353,6 +387,19 @@ class _RentalRequestDetailScreenState extends State<RentalRequestDetailScreen> {
         ),
         const SizedBox(height: 12),
         _buildNegotiationsCard(context, details),
+        if (_canCancelRequest(details)) ...[
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            key: const Key('rentalRequestDetail.cancel'),
+            onPressed: _isActing ? null : () => _confirmCancellation(details),
+            icon: const Icon(Icons.cancel_outlined),
+            label: Text(_isActing ? 'Membatalkan...' : 'Batalkan pengajuan'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: PinjaminColors.deepInk,
+              side: const BorderSide(color: PinjaminColors.powderBlue),
+            ),
+          ),
+        ],
         if (pending != null &&
             (actions.canAccept || actions.canCounter || actions.canReject)) ...[
           const SizedBox(height: 12),
