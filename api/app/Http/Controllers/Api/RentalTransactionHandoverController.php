@@ -41,6 +41,7 @@ class RentalTransactionHandoverController extends Controller
 
             $lockedTransaction->owner_handover_confirmed_at = now();
             $lockedTransaction->save();
+            $this->createHandoverNotification($lockedTransaction, 'handover_confirmed');
 
             return $lockedTransaction;
         });
@@ -89,6 +90,7 @@ class RentalTransactionHandoverController extends Controller
                 $lockedTransaction->status = 'active';
             }
             $lockedTransaction->save();
+            $this->createHandoverNotification($lockedTransaction, 'receipt_confirmed');
 
             return $lockedTransaction;
         });
@@ -97,6 +99,47 @@ class RentalTransactionHandoverController extends Controller
             ->additional(['message' => 'Receipt confirmed successfully.'])
             ->response()
             ->setStatusCode(200);
+    }
+
+    private function createHandoverNotification(
+        RentalTransaction $transaction,
+        string $action
+    ): void {
+        $recipient = match ($action) {
+            'handover_confirmed' => $transaction->borrower()->firstOrFail(),
+            'receipt_confirmed' => $transaction->owner()->firstOrFail(),
+        };
+        $actor = match ($action) {
+            'handover_confirmed' => $transaction->owner()->firstOrFail(),
+            'receipt_confirmed' => $transaction->borrower()->firstOrFail(),
+        };
+        $item = $transaction->item()->withTrashed()->firstOrFail();
+        $title = match ($action) {
+            'handover_confirmed' => 'Penyerahan barang dikonfirmasi',
+            'receipt_confirmed' => 'Penerimaan barang dikonfirmasi',
+        };
+        $verb = match ($action) {
+            'handover_confirmed' => 'mengonfirmasi penyerahan barang',
+            'receipt_confirmed' => 'mengonfirmasi penerimaan barang',
+        };
+
+        $recipient->inAppNotifications()->create([
+            'type' => 'rental_transaction',
+            'title' => $title,
+            'body' => $actor->name.' '.$verb.' '.$item->title.'.',
+            'data' => [
+                'action' => $action,
+                'transaction_id' => $transaction->getKey(),
+                'actor' => [
+                    'id' => $actor->getKey(),
+                    'name' => $actor->name,
+                ],
+                'item' => [
+                    'id' => $item->getKey(),
+                    'title' => $item->title,
+                ],
+            ],
+        ]);
     }
 
     private function ensureStudentParties(RentalTransaction $transaction): void

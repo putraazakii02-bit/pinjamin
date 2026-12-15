@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Category;
 use App\Models\Conversation;
+use App\Models\InAppNotification;
 use App\Models\Item;
 use App\Models\Message;
 use App\Models\Payment;
@@ -15,8 +16,10 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Tests\TestCase;
 
 class RentalTransactionReturnApiTest extends TestCase
@@ -31,6 +34,7 @@ class RentalTransactionReturnApiTest extends TestCase
 
         $this->patchJson($this->borrowerEndpoint($transaction))->assertUnauthorized();
         $this->patchJson($this->ownerEndpoint($transaction))->assertUnauthorized();
+        $this->assertNoTransactionNotifications($transaction);
     }
 
     public function test_suspended_and_deactivated_accounts_cannot_access_return_endpoints(): void
@@ -63,6 +67,7 @@ class RentalTransactionReturnApiTest extends TestCase
                 $transaction->borrower_returned_at->toDateTimeString()
             );
             $this->assertNull($transaction->owner_return_received_at);
+            $this->assertNoTransactionNotifications($transaction);
         }
     }
 
@@ -102,6 +107,14 @@ class RentalTransactionReturnApiTest extends TestCase
             CarbonImmutable::parse($response->json('data.borrower_returned_at'))->toDateTimeString()
         );
         $this->assertNull($response->json('data.owner_return_received_at'));
+        $this->assertReturnNotification(
+            $owner,
+            $borrower,
+            $transaction,
+            'return_started',
+            'Pengembalian barang dimulai',
+            $borrower->name.' memulai pengembalian barang '.$this->itemFor($transaction)->title.'.'
+        );
     }
 
     public function test_student_borrower_can_start_return_from_overdue_transaction_without_overwriting_overdue_at(): void
@@ -282,6 +295,7 @@ class RentalTransactionReturnApiTest extends TestCase
         $this->actingAsToken($this->createUser())
             ->patchJson($this->borrowerEndpoint($transaction))
             ->assertForbidden();
+        $this->assertNoTransactionNotifications($transaction);
 
         $this->assertDatabaseHas('rental_transactions', [
             'id' => $transaction->id,
@@ -306,6 +320,7 @@ class RentalTransactionReturnApiTest extends TestCase
             $this->actingAsToken($borrower)
                 ->patchJson($this->borrowerEndpoint($transaction))
                 ->assertConflict();
+            $this->assertNoTransactionNotifications($transaction);
 
             $this->assertDatabaseHas('rental_transactions', [
                 'id' => $transaction->id,
@@ -337,6 +352,7 @@ class RentalTransactionReturnApiTest extends TestCase
         );
         $this->assertNull($transaction->owner_return_received_at);
         $this->assertSame('return_pending_confirmation', $transaction->status);
+        $this->assertReturnNotificationCount($transaction, 'return_started', 1);
     }
 
     public function test_student_owner_can_confirm_return_after_borrower_starts_it(): void
@@ -385,6 +401,14 @@ class RentalTransactionReturnApiTest extends TestCase
             $ownerReceivedAt->toDateTimeString(),
             CarbonImmutable::parse($response->json('data.owner_return_received_at'))->toDateTimeString()
         );
+        $this->assertReturnNotification(
+            $borrower,
+            $owner,
+            $transaction,
+            'return_received',
+            'Penerimaan kembali barang dikonfirmasi',
+            $owner->name.' mengonfirmasi penerimaan kembali barang '.$this->itemFor($transaction)->title.'.'
+        );
     }
 
     public function test_owner_can_confirm_return_for_legacy_transaction_without_conversation(): void
@@ -416,6 +440,14 @@ class RentalTransactionReturnApiTest extends TestCase
             0,
             Conversation::on('mysql')->where('request_id', $rentalRequest->id)->count()
         );
+        $this->assertReturnNotification(
+            $borrower,
+            $owner,
+            $transaction,
+            'return_received',
+            'Penerimaan kembali barang dikonfirmasi',
+            $owner->name.' mengonfirmasi penerimaan kembali barang '.$this->itemFor($transaction)->title.'.'
+        );
     }
 
     public function test_admin_owner_cannot_confirm_return_without_changing_transaction(): void
@@ -440,6 +472,136 @@ class RentalTransactionReturnApiTest extends TestCase
             'borrower_returned_at' => $borrowerReturnedAt->toDateTimeString(),
             'owner_return_received_at' => null,
             'completed_at' => null,
+        ], 'mysql');
+    }
+
+    public function test_handover_and_return_notifications_support_soft_deleted_items(): void
+    {
+        $this->freezeAt('2035-05-10 09:00:00');
+        [$owner, $borrower, $transaction] = $this->createTransaction('awaiting_handover');
+        $item = $this->itemFor($transaction);
+        $item->delete();
+
+        $this->actingAsToken($owner)
+            ->patchJson("/api/rental-transactions/{$transaction->id}/handover/owner-confirm")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'awaiting_handover');
+        $this->assertReturnNotification(
+            $borrower,
+            $owner,
+            $transaction,
+            'handover_confirmed',
+            'Penyerahan barang dikonfirmasi',
+            $owner->name.' mengonfirmasi penyerahan barang '.$item->title.'.'
+        );
+
+        $this->actingAsToken($borrower)
+            ->patchJson("/api/rental-transactions/{$transaction->id}/handover/borrower-confirm")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'active');
+        $this->assertReturnNotification(
+            $owner,
+            $borrower,
+            $transaction,
+            'receipt_confirmed',
+            'Penerimaan barang dikonfirmasi',
+            $borrower->name.' mengonfirmasi penerimaan barang '.$item->title.'.'
+        );
+
+        $this->actingAsToken($borrower)
+            ->patchJson($this->borrowerEndpoint($transaction))
+            ->assertOk()
+            ->assertJsonPath('data.status', 'return_pending_confirmation');
+        $this->assertReturnNotification(
+            $owner,
+            $borrower,
+            $transaction,
+            'return_started',
+            'Pengembalian barang dimulai',
+            $borrower->name.' memulai pengembalian barang '.$item->title.'.'
+        );
+
+        $this->actingAsToken($owner)
+            ->patchJson($this->ownerEndpoint($transaction))
+            ->assertOk()
+            ->assertJsonPath('data.status', 'completed');
+        $this->assertReturnNotification(
+            $borrower,
+            $owner,
+            $transaction,
+            'return_received',
+            'Penerimaan kembali barang dikonfirmasi',
+            $owner->name.' mengonfirmasi penerimaan kembali barang '.$item->title.'.'
+        );
+        $this->assertSame(
+            4,
+            InAppNotification::on('mysql')
+                ->where('type', 'rental_transaction')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->count()
+        );
+    }
+
+    public function test_notification_creation_failure_rolls_back_borrower_return_and_owner_receipt(): void
+    {
+        [$owner, $borrower, $transaction] = $this->createTransaction();
+        $extension = $this->createExtension($transaction, 'accepted');
+        $payment = $this->createExtensionPayment($transaction, $extension, 'reported');
+        $eventName = 'eloquent.created: '.InAppNotification::class;
+
+        Event::listen($eventName, static function (): void {
+            throw new RuntimeException('Simulated notification creation failure.');
+        });
+
+        try {
+            $this->actingAsToken($borrower)
+                ->patchJson($this->borrowerEndpoint($transaction))
+                ->assertInternalServerError();
+        } finally {
+            Event::forget($eventName);
+        }
+
+        $transaction->refresh();
+        $this->assertSame('active', $transaction->status);
+        $this->assertNull($transaction->borrower_returned_at);
+        $this->assertNull($transaction->owner_return_received_at);
+        $extension->refresh();
+        $payment->refresh();
+        $this->assertSame('accepted', $extension->status);
+        $this->assertSame('reported', $payment->payment_status);
+        $this->assertNoTransactionNotifications($transaction);
+
+        $this->actingAsToken($borrower)
+            ->patchJson($this->borrowerEndpoint($transaction))
+            ->assertOk();
+        $this->assertReturnNotificationCount($transaction, 'return_started', 1);
+        $extension->refresh();
+        $payment->refresh();
+        $this->assertSame('withdrawn', $extension->status);
+        $this->assertSame('rejected', $payment->payment_status);
+        $conversation = $this->createConversation($transaction);
+
+        Event::listen($eventName, static function (): void {
+            throw new RuntimeException('Simulated notification creation failure.');
+        });
+
+        try {
+            $this->actingAsToken($owner)
+                ->patchJson($this->ownerEndpoint($transaction))
+                ->assertInternalServerError();
+        } finally {
+            Event::forget($eventName);
+        }
+
+        $transaction->refresh();
+        $this->assertSame('return_pending_confirmation', $transaction->status);
+        $this->assertNotNull($transaction->borrower_returned_at);
+        $this->assertNull($transaction->owner_return_received_at);
+        $this->assertReturnNotificationCount($transaction, 'return_started', 1);
+        $this->assertReturnNotificationCount($transaction, 'return_received', 0);
+        $this->assertDatabaseHas('conversations', [
+            'id' => $conversation->id,
+            'status' => 'active',
         ], 'mysql');
     }
 
@@ -503,6 +665,7 @@ class RentalTransactionReturnApiTest extends TestCase
             'borrower_returned_at' => $borrowerReturnedAt->toDateTimeString(),
             'owner_return_received_at' => null,
         ], 'mysql');
+        $this->assertNoTransactionNotifications($transaction);
     }
 
     public function test_owner_cannot_confirm_return_before_borrower_starts_it(): void
@@ -520,6 +683,7 @@ class RentalTransactionReturnApiTest extends TestCase
             'owner_return_received_at' => null,
             'completed_at' => null,
         ], 'mysql');
+        $this->assertNoTransactionNotifications($transaction);
     }
 
     public function test_owner_cannot_confirm_return_twice_or_overwrite_first_timestamp(): void
@@ -550,6 +714,7 @@ class RentalTransactionReturnApiTest extends TestCase
         );
         $this->assertSame('completed', $transaction->status);
         $this->assertNull($transaction->completed_at);
+        $this->assertReturnNotificationCount($transaction, 'return_received', 1);
     }
 
     public function test_owner_cannot_confirm_return_when_borrower_timestamp_is_missing(): void
@@ -646,6 +811,20 @@ class RentalTransactionReturnApiTest extends TestCase
             'proof_path' => $proofPath,
         ], 'mysql');
         Storage::disk('local')->assertExists($proofPath);
+        $this->assertReturnNotification(
+            $owner,
+            $borrower,
+            $transaction,
+            'return_started',
+            'Pengembalian barang dimulai',
+            $borrower->name.' memulai pengembalian barang '.$this->itemFor($transaction)->title.'.'
+        );
+        $this->assertSame(
+            1,
+            InAppNotification::on('mysql')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->count()
+        );
     }
 
     public function test_return_keeps_accepted_extension_and_confirmed_payment_unchanged(): void
@@ -748,6 +927,7 @@ class RentalTransactionReturnApiTest extends TestCase
             $this->actingAsToken($borrower)
                 ->patchJson($this->borrowerEndpoint($transaction))
                 ->assertConflict();
+            $this->assertNoTransactionNotifications($transaction);
 
             $transaction->refresh();
             $extension->refresh();
@@ -941,6 +1121,7 @@ class RentalTransactionReturnApiTest extends TestCase
             $this->actingAsToken($borrower)
                 ->patchJson($this->borrowerEndpoint($transaction))
                 ->assertConflict();
+            $this->assertNoTransactionNotifications($transaction);
 
             $transaction->refresh();
             $extension->refresh();
@@ -969,6 +1150,75 @@ class RentalTransactionReturnApiTest extends TestCase
 
             Storage::disk('local')->assertExists($proofPath);
         }
+    }
+
+    private function assertReturnNotification(
+        User $recipient,
+        User $actor,
+        RentalTransaction $transaction,
+        string $action,
+        string $title,
+        string $body
+    ): void {
+        $notifications = InAppNotification::on('mysql')
+            ->where('type', 'rental_transaction')
+            ->where('data->transaction_id', $transaction->getKey())
+            ->where('data->action', $action)
+            ->get();
+        $this->assertCount(1, $notifications);
+
+        $notification = $notifications->firstOrFail();
+        $item = $this->itemFor($transaction);
+        $this->assertSame((string) $recipient->getKey(), (string) $notification->user_id);
+        $this->assertSame($title, $notification->title);
+        $this->assertSame($body, $notification->body);
+        $this->assertSame($action, $notification->data['action']);
+        $this->assertSame((string) $transaction->getKey(), (string) $notification->data['transaction_id']);
+        $this->assertSame((string) $actor->getKey(), (string) $notification->data['actor']['id']);
+        $this->assertSame($actor->name, $notification->data['actor']['name']);
+        $this->assertSame((string) $item->getKey(), (string) $notification->data['item']['id']);
+        $this->assertSame($item->title, $notification->data['item']['title']);
+        $this->assertNull($notification->read_at);
+        $this->assertSame(
+            0,
+            InAppNotification::on('mysql')
+                ->where('user_id', $actor->getKey())
+                ->where('type', 'rental_transaction')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->where('data->action', $action)
+                ->count()
+        );
+    }
+
+    private function assertReturnNotificationCount(
+        RentalTransaction $transaction,
+        string $action,
+        int $expected
+    ): void {
+        $this->assertSame(
+            $expected,
+            InAppNotification::on('mysql')
+                ->where('type', 'rental_transaction')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->where('data->action', $action)
+                ->count()
+        );
+    }
+
+    private function assertNoTransactionNotifications(RentalTransaction $transaction): void
+    {
+        $this->assertSame(
+            0,
+            InAppNotification::on('mysql')
+                ->where('type', 'rental_transaction')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->count()
+        );
+    }
+
+    private function itemFor(RentalTransaction $transaction): Item
+    {
+        return Item::on('mysql')->withTrashed()->findOrFail($transaction->item_id);
     }
 
     private function createConversation(RentalTransaction $transaction, ?User $sender = null): Conversation

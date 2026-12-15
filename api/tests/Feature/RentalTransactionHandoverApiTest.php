@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\InAppNotification;
 use App\Models\Item;
 use App\Models\RentalNegotiation;
 use App\Models\RentalRequest;
@@ -79,6 +80,14 @@ class RentalTransactionHandoverApiTest extends TestCase
             $confirmedAt->toDateTimeString(),
             CarbonImmutable::parse($response->json('data.owner_handover_confirmed_at'))->toDateTimeString()
         );
+        $this->assertTransactionNotification(
+            $borrower,
+            $owner,
+            $transaction,
+            'handover_confirmed',
+            'Penyerahan barang dikonfirmasi',
+            $owner->name.' mengonfirmasi penyerahan barang '.$this->itemFor($transaction)->title.'.'
+        );
     }
 
     public function test_owner_cannot_use_borrower_confirmation_endpoint(): void
@@ -88,6 +97,7 @@ class RentalTransactionHandoverApiTest extends TestCase
         $this->actingAsToken($owner)
             ->patchJson($this->borrowerEndpoint($transaction))
             ->assertForbidden();
+        $this->assertNoTransactionNotifications($transaction);
     }
 
     public function test_borrower_cannot_use_owner_confirmation_endpoint(): void
@@ -97,6 +107,7 @@ class RentalTransactionHandoverApiTest extends TestCase
         $this->actingAsToken($borrower)
             ->patchJson($this->ownerEndpoint($transaction))
             ->assertForbidden();
+        $this->assertNoTransactionNotifications($transaction);
     }
 
     public function test_borrower_cannot_confirm_receipt_before_owner(): void
@@ -110,6 +121,7 @@ class RentalTransactionHandoverApiTest extends TestCase
         $transaction->refresh();
         $this->assertNull($transaction->borrower_received_confirmed_at);
         $this->assertSame('awaiting_handover', $transaction->status);
+        $this->assertNoTransactionNotifications($transaction);
     }
 
     public function test_borrower_can_confirm_receipt_after_owner_and_resource_returns_both_timestamps(): void
@@ -145,6 +157,14 @@ class RentalTransactionHandoverApiTest extends TestCase
         $this->assertSame(
             $borrowerConfirmedAt->toDateTimeString(),
             CarbonImmutable::parse($response->json('data.borrower_received_confirmed_at'))->toDateTimeString()
+        );
+        $this->assertTransactionNotification(
+            $owner,
+            $borrower,
+            $transaction,
+            'receipt_confirmed',
+            'Penerimaan barang dikonfirmasi',
+            $borrower->name.' mengonfirmasi penerimaan barang '.$this->itemFor($transaction)->title.'.'
         );
     }
 
@@ -269,6 +289,7 @@ class RentalTransactionHandoverApiTest extends TestCase
             $transaction->owner_handover_confirmed_at->toDateTimeString()
         );
         $this->assertSame('awaiting_handover', $transaction->status);
+        $this->assertTransactionNotificationCount($transaction, 'handover_confirmed', 1);
     }
 
     public function test_repeated_borrower_confirmation_returns_conflict_without_overwriting_timestamp(): void
@@ -297,6 +318,7 @@ class RentalTransactionHandoverApiTest extends TestCase
             $transaction->borrower_received_confirmed_at->toDateTimeString()
         );
         $this->assertSame('active', $transaction->status);
+        $this->assertTransactionNotificationCount($transaction, 'receipt_confirmed', 1);
     }
 
     public function test_status_other_than_awaiting_handover_rejects_both_confirmations(): void
@@ -315,6 +337,7 @@ class RentalTransactionHandoverApiTest extends TestCase
         $transaction->refresh();
         $this->assertSame('active', $transaction->status);
         $this->assertNull($transaction->borrower_received_confirmed_at);
+        $this->assertNoTransactionNotifications($transaction);
     }
 
     public function test_failed_borrower_update_rolls_back_timestamp_and_status(): void
@@ -342,6 +365,124 @@ class RentalTransactionHandoverApiTest extends TestCase
         $this->assertNotNull($transaction->owner_handover_confirmed_at);
         $this->assertNull($transaction->borrower_received_confirmed_at);
         $this->assertSame('awaiting_handover', $transaction->status);
+        $this->assertTransactionNotificationCount($transaction, 'handover_confirmed', 1);
+        $this->assertTransactionNotificationCount($transaction, 'receipt_confirmed', 0);
+    }
+
+    public function test_notification_creation_failure_rolls_back_both_handover_confirmations(): void
+    {
+        [$owner, $borrower, $transaction] = $this->createTransaction();
+        $eventName = 'eloquent.created: '.InAppNotification::class;
+
+        Event::listen($eventName, static function (): void {
+            throw new RuntimeException('Simulated notification creation failure.');
+        });
+
+        try {
+            $this->actingAsToken($owner)
+                ->patchJson($this->ownerEndpoint($transaction))
+                ->assertInternalServerError();
+        } finally {
+            Event::forget($eventName);
+        }
+
+        $transaction->refresh();
+        $this->assertNull($transaction->owner_handover_confirmed_at);
+        $this->assertSame('awaiting_handover', $transaction->status);
+        $this->assertNoTransactionNotifications($transaction);
+
+        $this->actingAsToken($owner)
+            ->patchJson($this->ownerEndpoint($transaction))
+            ->assertOk();
+        $this->assertTransactionNotificationCount($transaction, 'handover_confirmed', 1);
+
+        Event::listen($eventName, static function (): void {
+            throw new RuntimeException('Simulated notification creation failure.');
+        });
+
+        try {
+            $this->actingAsToken($borrower)
+                ->patchJson($this->borrowerEndpoint($transaction))
+                ->assertInternalServerError();
+        } finally {
+            Event::forget($eventName);
+        }
+
+        $transaction->refresh();
+        $this->assertNotNull($transaction->owner_handover_confirmed_at);
+        $this->assertNull($transaction->borrower_received_confirmed_at);
+        $this->assertSame('awaiting_handover', $transaction->status);
+        $this->assertTransactionNotificationCount($transaction, 'handover_confirmed', 1);
+        $this->assertTransactionNotificationCount($transaction, 'receipt_confirmed', 0);
+    }
+
+    private function assertTransactionNotification(
+        User $recipient,
+        User $actor,
+        RentalTransaction $transaction,
+        string $action,
+        string $title,
+        string $body
+    ): void {
+        $notifications = InAppNotification::on('mysql')
+            ->where('type', 'rental_transaction')
+            ->where('data->transaction_id', $transaction->getKey())
+            ->where('data->action', $action)
+            ->get();
+        $this->assertCount(1, $notifications);
+
+        $notification = $notifications->firstOrFail();
+        $item = $this->itemFor($transaction);
+        $this->assertSame((string) $recipient->getKey(), (string) $notification->user_id);
+        $this->assertSame($title, $notification->title);
+        $this->assertSame($body, $notification->body);
+        $this->assertSame($action, $notification->data['action']);
+        $this->assertSame((string) $transaction->getKey(), (string) $notification->data['transaction_id']);
+        $this->assertSame((string) $actor->getKey(), (string) $notification->data['actor']['id']);
+        $this->assertSame($actor->name, $notification->data['actor']['name']);
+        $this->assertSame((string) $item->getKey(), (string) $notification->data['item']['id']);
+        $this->assertSame($item->title, $notification->data['item']['title']);
+        $this->assertNull($notification->read_at);
+        $this->assertSame(
+            0,
+            InAppNotification::on('mysql')
+                ->where('user_id', $actor->getKey())
+                ->where('type', 'rental_transaction')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->where('data->action', $action)
+                ->count()
+        );
+    }
+
+    private function assertTransactionNotificationCount(
+        RentalTransaction $transaction,
+        string $action,
+        int $expected
+    ): void {
+        $this->assertSame(
+            $expected,
+            InAppNotification::on('mysql')
+                ->where('type', 'rental_transaction')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->where('data->action', $action)
+                ->count()
+        );
+    }
+
+    private function assertNoTransactionNotifications(RentalTransaction $transaction): void
+    {
+        $this->assertSame(
+            0,
+            InAppNotification::on('mysql')
+                ->where('type', 'rental_transaction')
+                ->where('data->transaction_id', $transaction->getKey())
+                ->count()
+        );
+    }
+
+    private function itemFor(RentalTransaction $transaction): Item
+    {
+        return Item::on('mysql')->withTrashed()->findOrFail($transaction->item_id);
     }
 
     private function createTransaction(

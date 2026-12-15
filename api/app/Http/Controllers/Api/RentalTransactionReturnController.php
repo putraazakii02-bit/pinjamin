@@ -95,6 +95,7 @@ class RentalTransactionReturnController extends Controller
             $lockedTransaction->borrower_returned_at = $returnStartedAt;
             $lockedTransaction->status = 'return_pending_confirmation';
             $lockedTransaction->save();
+            $this->createReturnNotification($lockedTransaction, 'return_started');
 
             return $lockedTransaction;
         });
@@ -197,6 +198,7 @@ class RentalTransactionReturnController extends Controller
                     ->where('status', 'active')
                     ->update(['status' => 'closed']);
             }
+            $this->createReturnNotification($lockedTransaction, 'return_received');
 
             return $lockedTransaction;
         });
@@ -205,6 +207,47 @@ class RentalTransactionReturnController extends Controller
             ->additional(['message' => 'Return receipt confirmed successfully.'])
             ->response()
             ->setStatusCode(200);
+    }
+
+    private function createReturnNotification(
+        RentalTransaction $transaction,
+        string $action
+    ): void {
+        $recipient = match ($action) {
+            'return_started' => $transaction->owner()->firstOrFail(),
+            'return_received' => $transaction->borrower()->firstOrFail(),
+        };
+        $actor = match ($action) {
+            'return_started' => $transaction->borrower()->firstOrFail(),
+            'return_received' => $transaction->owner()->firstOrFail(),
+        };
+        $item = $transaction->item()->withTrashed()->firstOrFail();
+        $title = match ($action) {
+            'return_started' => 'Pengembalian barang dimulai',
+            'return_received' => 'Penerimaan kembali barang dikonfirmasi',
+        };
+        $verb = match ($action) {
+            'return_started' => 'memulai pengembalian barang',
+            'return_received' => 'mengonfirmasi penerimaan kembali barang',
+        };
+
+        $recipient->inAppNotifications()->create([
+            'type' => 'rental_transaction',
+            'title' => $title,
+            'body' => $actor->name.' '.$verb.' '.$item->title.'.',
+            'data' => [
+                'action' => $action,
+                'transaction_id' => $transaction->getKey(),
+                'actor' => [
+                    'id' => $actor->getKey(),
+                    'name' => $actor->name,
+                ],
+                'item' => [
+                    'id' => $item->getKey(),
+                    'title' => $item->title,
+                ],
+            ],
+        ]);
     }
 
     /**
