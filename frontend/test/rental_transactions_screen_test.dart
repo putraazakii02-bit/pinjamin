@@ -134,6 +134,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Menunggu pembayaran'), findsOneWidget);
+    expect(find.textContaining('Rp 25.000 / hari'), findsOneWidget);
     await tester.tap(
       find.byKey(const Key('rentalTransactions.transaction.72.open')),
     );

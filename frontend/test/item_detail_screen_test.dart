@@ -128,7 +128,7 @@ void main() {
       find.text('Pengajuan terkirim, menunggu respons pemilik.'),
       findsOneWidget,
     );
-    expect(find.text('Harga tawaran: Rp 42.75 / hari'), findsOneWidget);
+    expect(find.text('Harga tawaran: Rp 42,75 / hari'), findsOneWidget);
     expect(find.text('Mulai: 10/05/2035 09:01'), findsOneWidget);
     expect(find.text('Selesai: 11/05/2035 09:01'), findsOneWidget);
     final request = requests.singleWhere((request) => request.method == 'POST');

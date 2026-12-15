@@ -379,6 +379,7 @@ void main() {
       find.byKey(const Key('rentalExtension.payment.confirm.701')),
       findsOneWidget,
     );
+    expect(find.text('Nominal: Rp 25.000'), findsOneWidget);
 
     await _tap(tester, const Key('rentalExtension.payment.701.proof'));
     expect(proofRequests, 1);
@@ -473,7 +474,7 @@ void main() {
       expect(paymentHistoryRequests, 2);
       expect(transactionRequests, 1);
       expect(refreshCallbacks, 1);
-      expect(find.text('Biaya usulan: Rp 25000.00'), findsOneWidget);
+      expect(find.text('Biaya usulan: Rp 25.500,50'), findsOneWidget);
       expect(find.byKey(const Key('rentalExtension.submit')), findsNothing);
     },
   );
@@ -1082,7 +1083,7 @@ Map<String, dynamic> _extensionJson({
         (proposedDueAt ?? previousDue.add(const Duration(days: 2)))
             .toUtc()
             .toIso8601String(),
-    'proposed_fee': '25000.00',
+    'proposed_fee': '25500.50',
     'message': null,
     'status': status,
     'responded_by': status == 'pending' ? null : 8,

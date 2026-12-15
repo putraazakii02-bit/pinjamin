@@ -472,7 +472,7 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            Text('Harga tawaran: Rp ${summary.price} / hari'),
+            Text('Harga tawaran: ${formatDailyPrice(summary.price)} / hari'),
             const SizedBox(height: 5),
             Text('Mulai: ${_formatLocalDateTime(summary.startAt)}'),
             const SizedBox(height: 5),

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_service.dart';
 import '../chat/conversation_realtime.dart';
+import '../formatters/daily_price_formatter.dart';
 import 'conversation_chat_screen.dart';
 import '../theme/pinjamin_colors.dart';
 import '../widgets/pinjamin_background.dart';
@@ -224,13 +225,13 @@ class _RentalRequestDetailScreenState extends State<RentalRequestDetailScreen> {
     final dueAt = _counterDueAt!;
     final now = DateTime.now();
     if (startAt.isBefore(now)) {
-      setState(() => _actionError = 'Waktu mulai tidak boleh sebelum sekarang.');
+      setState(
+        () => _actionError = 'Waktu mulai tidak boleh sebelum sekarang.',
+      );
       return;
     }
     if (dueAt.difference(startAt) < const Duration(hours: 24)) {
-      setState(
-        () => _actionError = 'Durasi peminjaman minimal 24 jam penuh.',
-      );
+      setState(() => _actionError = 'Durasi peminjaman minimal 24 jam penuh.');
       return;
     }
 
@@ -382,9 +383,7 @@ class _RentalRequestDetailScreenState extends State<RentalRequestDetailScreen> {
           ),
           const SizedBox(height: 12),
         ],
-        _AnimatedDetailsCard(
-          child: _buildRequestCard(context, details),
-        ),
+        _AnimatedDetailsCard(child: _buildRequestCard(context, details)),
         const SizedBox(height: 12),
         _buildNegotiationsCard(context, details),
         if (_canCancelRequest(details)) ...[
@@ -413,10 +412,7 @@ class _RentalRequestDetailScreenState extends State<RentalRequestDetailScreen> {
     );
   }
 
-  Widget _buildRequestCard(
-    BuildContext context,
-    RentalRequestDetails details,
-  ) {
+  Widget _buildRequestCard(BuildContext context, RentalRequestDetails details) {
     return _DetailCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -444,7 +440,7 @@ class _RentalRequestDetailScreenState extends State<RentalRequestDetailScreen> {
           _DetailLine(label: 'Deskripsi', value: details.item.description),
           _DetailLine(
             label: 'Harga barang',
-            value: 'Rp ${details.item.dailyPrice} / hari',
+            value: '${formatDailyPrice(details.item.dailyPrice)} / hari',
           ),
           _DetailLine(
             label: 'Kondisi',
@@ -536,7 +532,7 @@ class _RentalRequestDetailScreenState extends State<RentalRequestDetailScreen> {
             ],
           ),
           const SizedBox(height: 7),
-          Text('Rp ${negotiation.proposedDailyPrice} / hari'),
+          Text('${formatDailyPrice(negotiation.proposedDailyPrice)} / hari'),
           const SizedBox(height: 3),
           Text(
             'Mulai: ${_formatDateTime(context, negotiation.proposedStartAt)}',
@@ -761,14 +757,11 @@ class _RentalRequestDetailScreenState extends State<RentalRequestDetailScreen> {
             const SizedBox(width: 8),
             OutlinedButton.icon(
               key: Key(timeKey),
-              onPressed: _isActing
-                  ? null
-                  : () => _chooseTime(isStart: isStart),
+              onPressed: _isActing ? null : () => _chooseTime(isStart: isStart),
               icon: const Icon(Icons.schedule_rounded, size: 17),
               label: Text(
-                MaterialLocalizations.of(context).formatTimeOfDay(
-                  TimeOfDay.fromDateTime(value),
-                ),
+                MaterialLocalizations.of(context)
+                    .formatTimeOfDay(TimeOfDay.fromDateTime(value)),
               ),
             ),
           ],
@@ -801,9 +794,8 @@ class _RentalRequestDetailScreenState extends State<RentalRequestDetailScreen> {
         child: Text(
           _actionError!,
           textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: PinjaminColors.deepInk,
-          ),
+          style: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(color: PinjaminColors.deepInk),
         ),
       ),
     );
@@ -863,9 +855,8 @@ class _DetailLine extends StatelessWidget {
       padding: const EdgeInsets.only(top: 7),
       child: RichText(
         text: TextSpan(
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: PinjaminColors.deepInk,
-          ),
+          style: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(color: PinjaminColors.deepInk),
           children: [
             TextSpan(
               text: '$label: ',
@@ -932,8 +923,7 @@ String _conditionLabel(String condition) {
 String _formatDateTime(BuildContext context, DateTime value) {
   final localValue = value.toLocal();
   final date = MaterialLocalizations.of(context).formatMediumDate(localValue);
-  final time = MaterialLocalizations.of(context).formatTimeOfDay(
-    TimeOfDay.fromDateTime(localValue),
-  );
+  final time = MaterialLocalizations.of(context)
+      .formatTimeOfDay(TimeOfDay.fromDateTime(localValue));
   return '$date, $time';
 }

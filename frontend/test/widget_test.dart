@@ -179,7 +179,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Synthetic Borrower'), findsOneWidget);
     expect(
-      find.text('Negosiasi terakhir: Rp 23000.00 / hari · Menunggu respons'),
+      find.text('Negosiasi terakhir: Rp 23.000 / hari · Menunggu respons'),
       findsOneWidget,
     );
 

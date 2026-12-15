@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_service.dart';
+import '../formatters/daily_price_formatter.dart';
 import '../theme/pinjamin_colors.dart';
 import '../widgets/pinjamin_background.dart';
 
@@ -351,78 +352,80 @@ class _RentalRequestCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      request.itemTitle ?? 'Nama barang tidak tersedia',
-                      key: Key('rentalRequests.request.${request.id}.item'),
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        color: PinjaminColors.deepInk,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: PinjaminColors.warmSunsetPeach.withValues(
-                        alpha: 0.38,
-                      ),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
                       child: Text(
-                        _requestStatusLabel(request.status),
-                        key: Key('rentalRequests.request.${request.id}.status'),
-                        style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(
-                              color: PinjaminColors.deepInk,
-                              fontWeight: FontWeight.w700,
-                            ),
+                        request.itemTitle ?? 'Nama barang tidak tersedia',
+                        key: Key('rentalRequests.request.${request.id}.item'),
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          color: PinjaminColors.deepInk,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: PinjaminColors.warmSunsetPeach.withValues(
+                          alpha: 0.38,
+                        ),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        child: Text(
+                          _requestStatusLabel(request.status),
+                          key: Key(
+                            'rentalRequests.request.${request.id}.status',
+                          ),
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(
+                                color: PinjaminColors.deepInk,
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 9),
+                Text(
+                  otherPartyName ?? 'Nama pengguna tidak tersedia',
+                  key: Key('rentalRequests.request.${request.id}.otherParty'),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: PinjaminColors.deepInk,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (negotiation != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: PinjaminColors.softLavenderWhite,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      'Negosiasi terakhir: ${formatDailyPrice(negotiation.proposedDailyPrice)} / hari · ${_requestStatusLabel(negotiation.status)}',
+                      key: Key(
+                        'rentalRequests.request.${request.id}.negotiation',
+                      ),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: PinjaminColors.deepInk,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 9),
-              Text(
-                otherPartyName ?? 'Nama pengguna tidak tersedia',
-                key: Key('rentalRequests.request.${request.id}.otherParty'),
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: PinjaminColors.deepInk,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              if (negotiation != null) ...[
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: PinjaminColors.softLavenderWhite,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Text(
-                    'Negosiasi terakhir: Rp ${negotiation.proposedDailyPrice} / hari · ${_requestStatusLabel(negotiation.status)}',
-                    key: Key(
-                      'rentalRequests.request.${request.id}.negotiation',
-                    ),
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: PinjaminColors.deepInk,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
               ],
             ),
           ),

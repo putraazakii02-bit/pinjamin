@@ -74,6 +74,8 @@ void main() {
       find.byKey(const Key('rentalTransactionDetail.dailyPrice')),
       findsOneWidget,
     );
+    expect(find.text('Rp 25.000'), findsOneWidget);
+    expect(find.text('Rp 50.000'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('rentalTransactionDetail.back')));
     await tester.pumpAndSettle();

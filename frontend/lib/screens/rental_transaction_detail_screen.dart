@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:pdfx/pdfx.dart';
 
 import '../auth/auth_service.dart';
+import '../formatters/daily_price_formatter.dart';
 import '../theme/pinjamin_colors.dart';
 import '../widgets/pinjamin_background.dart';
 import 'rental_extension_section.dart';
@@ -572,12 +573,12 @@ class _RentalTransactionDetailScreenState
                     ),
                   _DetailRow(
                     label: 'Harga per hari',
-                    value: 'Rp ${transaction.agreedDailyPrice}',
+                    value: formatDailyPrice(transaction.agreedDailyPrice),
                     keyName: 'rentalTransactionDetail.dailyPrice',
                   ),
                   _DetailRow(
                     label: 'Total harga',
-                    value: 'Rp ${transaction.totalPrice}',
+                    value: formatDailyPrice(transaction.totalPrice),
                     keyName: 'rentalTransactionDetail.totalPrice',
                   ),
                   _DetailRow(
@@ -747,7 +748,7 @@ class _RentalTransactionDetailScreenState
           Text(_paymentStatusLabel(payment.paymentStatus)),
           const SizedBox(height: 5),
           Text('Metode: ${_paymentMethodLabel(payment.paymentMethod)}'),
-          Text('Nominal: Rp ${payment.amount}'),
+          Text('Nominal: ${formatDailyPrice(payment.amount)}'),
           if (payment.paymentNote case final note? when note.isNotEmpty)
             Text('Catatan: $note'),
           if (payment.rejectionNote case final note? when note.isNotEmpty)

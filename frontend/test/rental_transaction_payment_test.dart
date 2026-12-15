@@ -123,6 +123,7 @@ void main() {
       find.byKey(const Key('rentalTransactionDetail.payment.91')),
       findsOneWidget,
     );
+    expect(find.text('Nominal: Rp 25.500,50'), findsOneWidget);
     expect(find.text('Menunggu konfirmasi'), findsOneWidget);
   });
 
@@ -614,7 +615,7 @@ Map<String, dynamic> _paymentJson({
     'reported_by': 10,
     'payment_method': method,
     'payment_type': 'rental_fee',
-    'amount': '25000.00',
+    'amount': '25500.50',
     'payment_note': 'Synthetic payment note',
     'payment_status': status,
     'reported_at': '2035-05-10T09:00:00.000000Z',

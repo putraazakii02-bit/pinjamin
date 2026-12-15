@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_service.dart';
+import '../formatters/daily_price_formatter.dart';
 import '../theme/pinjamin_colors.dart';
 
 typedef ExtensionDueAtPicker = Future<DateTime?> Function(
@@ -453,7 +454,7 @@ class _RentalExtensionSectionState extends State<RentalExtensionSection> {
             'Jatuh tempo usulan: '
             '${_formatExtensionDateTime(context, extension.proposedDueAt)}',
           ),
-          Text('Biaya usulan: Rp ${extension.proposedFee}'),
+          Text('Biaya usulan: ${formatDailyPrice(extension.proposedFee)}'),
           if (extension.respondedAt case final respondedAt?)
             Text(
               'Respons ${responseName ?? 'pihak terkait'}: '
@@ -563,7 +564,7 @@ class _RentalExtensionSectionState extends State<RentalExtensionSection> {
             _paymentStatusLabel(payment.paymentStatus),
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
-          Text('Nominal: Rp ${payment.amount}'),
+          Text('Nominal: ${formatDailyPrice(payment.amount)}'),
           Text('Metode: ${_paymentMethodLabel(payment.paymentMethod)}'),
           if (payment.paymentNote case final note? when note.isNotEmpty)
             Text('Catatan: $note'),

@@ -52,6 +52,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(getCount, 2);
     expect(find.text('Tripod Foto'), findsOneWidget);
+    expect(
+      find.text('Harga barang: Rp 25.000 / hari', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.text('Rp 23.000,50 / hari'), findsOneWidget);
   });
 
   testWidgets('accepts a pending offer and reloads detail from the server', (
@@ -154,6 +159,15 @@ void main() {
     await _scrollToActions(tester);
     await tester.tap(find.byKey(const Key('rentalRequestDetail.counter')));
     await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const Key('rentalRequestDetail.counter.price')),
+          )
+          .controller
+          ?.text,
+      '23000.50',
+    );
 
     expect(
       find.byKey(const Key('rentalRequestDetail.counter.startDate')),
@@ -455,7 +469,7 @@ Map<String, dynamic> _detailsResponse({
     'id': 76,
     'request_id': 64,
     'proposer_id': proposerId,
-    'proposed_daily_price': '23000.00',
+    'proposed_daily_price': '23000.50',
     'proposed_start_at': '2035-05-10T09:00:00.000000Z',
     'proposed_due_at': '2035-05-11T09:00:00.000000Z',
     'message': 'Pesan tawaran sintetis.',

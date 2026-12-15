@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_service.dart';
+import '../formatters/daily_price_formatter.dart';
 import '../theme/pinjamin_colors.dart';
 import '../widgets/pinjamin_background.dart';
 
@@ -394,7 +395,7 @@ class _RentalTransactionCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Rp ${transaction.agreedDailyPrice} / hari · '
+                  '${formatDailyPrice(transaction.agreedDailyPrice)} / hari · '
                   '${_formatTransactionDate(context, transaction.startAt)} – '
                   '${_formatTransactionDate(context, transaction.dueAt)}',
                   key: Key(
