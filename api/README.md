@@ -1,58 +1,224 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Backend Pinjam[in]
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Backend ini menyediakan REST API Laravel untuk aplikasi Flutter Pinjam[in].
+Daftar endpoint berikut disusun dari `routes/api.php`. Prefix `/api` ditambahkan
+oleh konfigurasi routing Laravel.
 
-## About Laravel
+## Persyaratan sistem
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- PHP **8.3 atau lebih baru** dan ekstensi yang dibutuhkan Laravel serta paket
+  Composer.
+- Composer.
+- MySQL **8.4.3** (InnoDB, `utf8mb4`), sesuai dokumentasi database repository.
+- Terminal dengan akses ke jaringan tempat API akan dijalankan.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+Versi Laravel dan paket backend yang tercantum pada `composer.json` adalah
+Laravel 13, Sanctum 4, dan Reverb 1.15.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Instalasi dependency
 
-## Learning Laravel
+Dari direktori repository:
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
-
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+```powershell
+Set-Location api
+composer install
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+## Konfigurasi `.env`
 
-## Contributing
+Salin `.env.example` menjadi `.env` jika file lokal belum tersedia. Atur nilai
+sesuai lingkungan sendiri. Contoh berikut hanya template; ganti seluruh
+placeholder secara lokal dan jangan menyimpan kredensial ke Git:
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+```dotenv
+APP_NAME="Pinjam[in]"
+APP_ENV=local
+APP_KEY=
+APP_DEBUG=true
+APP_URL=http://<HOST_API>:8000
 
-## Code of Conduct
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=<NAMA_DATABASE_LOKAL>
+DB_USERNAME=<USERNAME_MYSQL>
+DB_PASSWORD=<PASSWORD_MYSQL>
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+Pada instalasi baru, jika `APP_KEY` belum tersedia, buat dengan perintah:
 
-## Security Vulnerabilities
+```powershell
+php artisan key:generate
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+Jangan jalankan perintah ini pada instalasi yang sudah memiliki `APP_KEY`
+karena akan mengganti key yang ada.
 
-## License
+Nilai `DB_CONNECTION` pada `.env.example` menggunakan SQLite sebagai default
+template. Untuk konfigurasi proyek ini gunakan MySQL seperti contoh di atas.
+Jangan menyalin kredensial dari mesin demonstrasi ke dokumentasi. Ganti
+`<HOST_API>` dengan host yang sama seperti origin pada `API_BASE_URL` Flutter,
+tanpa akhiran `/api`. Contohnya `10.0.2.2` untuk emulator Android, alamat LAN
+komputer untuk Wi-Fi, atau `127.0.0.1` untuk ADB Reverse. URL file terlindungi
+dibentuk API berdasarkan `APP_URL`, sehingga origin keduanya perlu cocok.
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+## Database dan migration
+
+1. Jalankan MySQL dan buat database lokal kosong, misalnya `pinjamin_db`, dengan
+   charset `utf8mb4`.
+2. Pastikan konfigurasi `DB_*` di `.env` mengarah ke database tersebut.
+3. Jalankan migration dan periksa statusnya:
+
+   ```powershell
+   php artisan migrate
+   php artisan migrate:status
+   ```
+
+Migration merupakan sumber struktur database yang dapat dijalankan ulang pada
+database baru. Lihat [dokumentasi database](../database/README.md),
+[ERD](../database/erd.md), dan [snapshot schema](../database/schema.sql).
+Snapshot SQL adalah dokumentasi struktur; jangan mengimpor snapshot ke database
+yang sama sebelum menjalankan migration. Migration menyiapkan struktur tabel,
+tetapi tidak otomatis menjamin akun admin atau kategori awal tersedia. Jangan
+mengasumsikan data tersebut ada setelah migration berhasil.
+
+## Autentikasi dan otorisasi
+
+- Registrasi membuat akun dengan role `student`; login mengembalikan token
+  Laravel Sanctum.
+- Kirim token pada endpoint terlindungi dengan header
+  `Authorization: Bearer <TOKEN>`.
+- Sebagian besar endpoint yang memerlukan sesi memakai middleware
+  `auth:sanctum` dan `active.account`.
+- Route admin kategori juga memakai middleware `admin`.
+- `POST /api/auth/logout` memerlukan autentikasi Sanctum. Profil akun melalui
+  `GET /api/user` juga memerlukan akun aktif.
+- Foto profil memiliki route baca/tulis/hapus tersendiri. Route memakai akun
+  yang sedang terautentikasi; file disimpan privat dan path internal tidak
+  dikirim sebagai URL publik.
+
+Jangan mencantumkan token atau kredensial pada dokumentasi, tangkapan layar, atau
+repository.
+
+## Menjalankan API
+
+```powershell
+Set-Location api
+php artisan serve --host 0.0.0.0 --port 8000
+```
+
+Host `0.0.0.0` memungkinkan emulator/perangkat pada jaringan yang sesuai
+mengakses server. Atur firewall dan URL API Flutter secara lokal; lihat
+[panduan koneksi frontend](../frontend/README.md).
+
+## Scheduler deteksi transaksi overdue
+
+`routes/console.php` menjadwalkan perintah
+`rental-transactions:mark-overdue` setiap menit. Perintah memeriksa transaksi
+aktif yang melewati `due_at`, memperbarui status menjadi overdue, dan membuat
+notifikasi untuk pihak transaksi.
+
+Untuk menjalankan scheduler selama pengembangan, buka terminal terpisah:
+
+```powershell
+Set-Location api
+php artisan schedule:work
+```
+
+Scheduler hanya berjalan selama proses tersebut aktif. Pada server produksi,
+konfigurasikan Laravel Scheduler sesuai dokumentasi deployment.
+
+## Daftar endpoint
+
+### Endpoint publik dan autentikasi
+
+| Method | Endpoint | Keterangan |
+|---|---|---|
+| `GET` | `/api/categories` | Daftar kategori publik. |
+| `GET` | `/api/categories/{category}` | Detail kategori publik. |
+| `POST` | `/api/auth/register` | Registrasi student; dibatasi throttle. |
+| `POST` | `/api/auth/login` | Login; dibatasi throttle. |
+| `POST` | `/api/auth/logout` | Logout token Sanctum; autentikasi diperlukan. |
+| `GET` | `/api/user` | Profil pengguna; autentikasi dan akun aktif diperlukan. |
+
+### Admin
+
+Semua endpoint berikut memerlukan `auth:sanctum`, akun aktif, dan role `admin`.
+
+| Method | Endpoint | Keterangan |
+|---|---|---|
+| `GET` | `/api/admin/categories` | Daftar kategori admin. |
+| `POST` | `/api/admin/categories` | Membuat kategori. |
+| `PATCH` | `/api/admin/categories/{category}` | Memperbarui kategori. |
+| `PATCH` | `/api/admin/categories/{category}/status` | Memperbarui status kategori. |
+
+### Endpoint dengan autentikasi dan akun aktif
+
+| Method | Endpoint |
+|---|---|
+| `GET`, `POST`, `DELETE` | `/api/user/profile/photo` |
+| `GET` | `/api/notifications` |
+| `PATCH` | `/api/notifications/{notification}/read` |
+| `GET` | `/api/items` |
+| `GET` | `/api/my/items` |
+| `POST` | `/api/items` |
+| `GET`, `PATCH`, `DELETE` | `/api/items/{item}` |
+| `POST` | `/api/items/{item}/images` |
+| `DELETE` | `/api/items/{item}/images/{image}` |
+| `PATCH` | `/api/items/{item}/images/{image}/primary` |
+| `GET` | `/api/items/{item}/images/{image}/file` |
+| `POST` | `/api/items/{item}/rental-requests` |
+| `GET` | `/api/my/rental-requests` |
+| `GET` | `/api/incoming/rental-requests` |
+| `GET` | `/api/rental-requests/{rentalRequest}` |
+| `PATCH` | `/api/rental-requests/{rentalRequest}/cancel` |
+| `GET`, `POST` | `/api/rental-requests/{rentalRequest}/conversation/messages` |
+| `PATCH` | `/api/rental-requests/{rentalRequest}/negotiations/{negotiation}/accept` |
+| `PATCH` | `/api/rental-requests/{rentalRequest}/negotiations/{negotiation}/counter` |
+| `PATCH` | `/api/rental-requests/{rentalRequest}/negotiations/{negotiation}/reject` |
+| `GET` | `/api/my/rental-transactions` |
+| `GET` | `/api/incoming/rental-transactions` |
+| `GET` | `/api/rental-transactions/{transaction}` |
+| `POST`, `GET` | `/api/rental-transactions/{transaction}/extensions` |
+| `PATCH` | `/api/rental-transactions/{transaction}/extensions/{extension}/accept` |
+| `PATCH` | `/api/rental-transactions/{transaction}/extensions/{extension}/reject` |
+| `PATCH` | `/api/rental-transactions/{transaction}/extensions/{extension}/withdraw` |
+| `POST` | `/api/rental-transactions/{transaction}/extensions/{extension}/payments` |
+| `PATCH` | `/api/rental-transactions/{transaction}/extensions/{extension}/payments/{payment}/confirm` |
+| `PATCH` | `/api/rental-transactions/{transaction}/extensions/{extension}/payments/{payment}/reject` |
+| `GET`, `POST` | `/api/rental-transactions/{transaction}/payments` |
+| `PATCH` | `/api/rental-transactions/{transaction}/payments/{payment}/confirm` |
+| `PATCH` | `/api/rental-transactions/{transaction}/payments/{payment}/reject` |
+| `GET` | `/api/rental-transactions/{transaction}/payments/{payment}/proof` |
+| `PATCH` | `/api/rental-transactions/{transaction}/handover/owner-confirm` |
+| `PATCH` | `/api/rental-transactions/{transaction}/handover/borrower-confirm` |
+| `PATCH` | `/api/rental-transactions/{transaction}/return/borrower-confirm` |
+| `PATCH` | `/api/rental-transactions/{transaction}/return/owner-confirm` |
+
+Daftar tersebut mencerminkan route yang didaftarkan pada `routes/api.php`.
+Belum ada endpoint pelaporan pengguna, rating/rekomendasi, pengelolaan barang
+oleh admin, atau pengelolaan status akun oleh admin. Tabel `reports` pada
+database belum merupakan fitur API.
+
+## Percakapan dan Reverb
+
+Riwayat dan pengiriman pesan percakapan tersedia melalui endpoint
+`conversation/messages` di atas. Percakapan diakses dari detail pengajuan.
+Laravel Reverb, channel terautentikasi, event pesan, dan adapter Flutter tersedia
+di kode, tetapi koneksi realtime belum diaktifkan pada demonstrasi perangkat.
+Jangan menganggap status realtime aktif hanya karena paket dan konfigurasi
+infrastrukturnya ada.
+
+## Automated testing
+
+Test backend menggunakan PHPUnit/Laravel:
+
+```powershell
+Set-Location api
+php artisan test
+```
+
+`phpunit.xml` mengarahkan test ke koneksi MySQL dan database `pinjamin_test`.
+Siapkan database uji terpisah, atur kredensial lokal melalui konfigurasi
+testing, dan pastikan migration tersedia sebelum menjalankan test. Jangan
+menggunakan database demonstrasi atau memasukkan kredensial ke Git.
